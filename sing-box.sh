@@ -74,7 +74,7 @@ CURRENT_SNAPSHOT=""; FINGERPRINT="chrome"; UOT_ENABLED="0"
 CLASH_RULE_MODE="full"
 PREFERRED_SNI=""; SNI_OPTIMIZED=""
 NODE_NAME_PREFIX=""
-SINGBOX_CHANNEL="${SINGBOX_CHANNEL:-any}"
+SINGBOX_CHANNEL="${SINGBOX_CHANNEL:-stable}"
 INSTALL_SOURCE="${INSTALL_SOURCE:-github}"
 INSTALL_CHANNEL_CHOICE=""; INSTALL_CHANNEL_PRESET=""; INSTALL_SOURCE_CHOICE=""
 APK_PKG_VER=""; APK_PKG_VER_CHECKED=0
@@ -85,7 +85,7 @@ DEFAULT_NEWEST_VERSION="1.15.0-alpha.9"
 SINGBOX_WANT_VERSION=""
 
 APP="singbox-nat"
-VERSION="V3.9.39"
+VERSION="V3.9.40"
 BASE="/usr/local/share/${APP}"
 BIN="/usr/local/bin/sing-box"
 SB="/usr/local/bin/sb"
@@ -831,9 +831,9 @@ load_settings(){
     esac
     PREFERRED_SNI="${PREFERRED_SNI:-}"
     NODE_NAME_PREFIX="${NODE_NAME_PREFIX:-}"
-    case "${SINGBOX_CHANNEL:-any}" in
+    case "${SINGBOX_CHANNEL:-stable}" in
         stable|pre|any) : ;;
-        *) SINGBOX_CHANNEL="any" ;;
+        *) SINGBOX_CHANNEL="stable" ;;
     esac
     case "${INSTALL_SOURCE:-github}" in
         github|apk) INSTALL_SOURCE="$INSTALL_SOURCE" ;;
@@ -2165,14 +2165,14 @@ lowmem_ensure_unit(){
     case "${INIT:-none}" in
       systemd)
         f="/etc/systemd/system/sing-box.service"
-        if [ -f "$f" ] && ! grep -q 'go-env' "$f" 2>/dev/null; then
-            info "检测到旧版服务单元，重写以接入低内存模式 ..."
+        if [ -f "$f" ] && { ! grep -q 'go-env' "$f" 2>/dev/null || ! grep -q 'StandardOutput' "$f" 2>/dev/null; }; then
+            info "检测到旧版服务单元，重写以接入低内存模式与日志落盘 ..."
             install_service >/dev/null 2>&1 || warn "重写服务单元失败，可到主菜单 8「系统与自检」修复"
         fi ;;
       openrc)
         f="/etc/init.d/sing-box"
-        if [ -f "$f" ] && ! grep -q 'go-env' "$f" 2>/dev/null; then
-            info "检测到旧版 OpenRC 服务脚本，重写以接入低内存模式 ..."
+        if [ -f "$f" ] && { ! grep -q 'go-env' "$f" 2>/dev/null || ! grep -q 'output_log' "$f" 2>/dev/null; }; then
+            info "检测到旧版 OpenRC 服务脚本，重写以接入低内存模式与日志落盘 ..."
             install_service >/dev/null 2>&1 || warn "重写服务脚本失败，可到主菜单 8「系统与自检」修复"
         fi ;;
     esac
@@ -2296,9 +2296,16 @@ command="$BIN"
 command_args="run -c $CONF"
 command_background="yes"
 pidfile="/run/sing-box.pid"
+# V3.9.40：OpenRC 也要把日志落盘。此前只有 systemd 单元配了
+# StandardOutput=append:，OpenRC 机器上 sing-box.log 根本不存在，
+# 脚本里多处「请查看 sing-box.log」的提示在 OpenRC 上是空话，排障抓瞎。
+output_log="${LOGDIR}/sing-box.log"
+error_log="${LOGDIR}/sing-box.log"
 depend(){ need net; }
 EOF
         chmod +x /etc/init.d/sing-box
+        mkdir -p "$LOGDIR" 2>/dev/null || true
+        touch "$LOGDIR/sing-box.log" 2>/dev/null || true
         rc-update add sing-box default >/dev/null 2>&1 || true
     fi
 }
@@ -2320,7 +2327,7 @@ upgrade_singbox(){
     else
         kv "HTTP/3 支持" "${YELLOW}需升级到 1.15.0+${RESET}"
     fi
-    kv "默认频道" "${SINGBOX_CHANNEL:-any}"
+    kv "默认频道" "${SINGBOX_CHANNEL:-stable}"
     if [ "${INSTALL_SOURCE:-github}" = "apk" ]; then
         kv "内核来源" "${YELLOW}Alpine 系统包版（apk）${RESET}"
         echo "  ${DIM}下面 1~4 会切回 GitHub 官方二进制（$BIN 软链被替换）；5 保持系统包版。${RESET}"
@@ -2337,15 +2344,15 @@ upgrade_singbox(){
     case "$lat_stable" in null) lat_stable="" ;; esac
     echo
     if [ -n "$lat_any" ]; then
-        printf '  %s1.%s 升级到最新版（含 alpha/beta）  %s%s%s  %s← 推荐，能开 HTTP/3%s\n' \
+        printf '  %s1.%s 升级到最新版（含 alpha/beta）  %s%s%s  %s支持 HTTP/3，稳定性较低%s\n' \
             "$BOLD" "$RESET" "$CYAN" "$lat_any" "$RESET" "$DIM" "$RESET"
     else
         printf '  %s1.%s 升级到最新版（含 alpha/beta）  %s(查询失败，将用内置版本 %s)%s\n' \
             "$BOLD" "$RESET" "$YELLOW" "$DEFAULT_NEWEST_VERSION" "$RESET"
     fi
     if [ -n "$lat_stable" ]; then
-        printf '  %s2.%s 升级到最新正式版（最稳）        %s%s%s\n' \
-            "$BOLD" "$RESET" "$GREEN" "$lat_stable" "$RESET"
+        printf '  %s2.%s 升级到最新正式版（最稳）        %s%s%s  %s← 推荐%s\n' \
+            "$BOLD" "$RESET" "$GREEN" "$lat_stable" "$RESET" "$DIM" "$RESET"
     else
         printf '  %s2.%s 升级到最新正式版（最稳）        %s(查询失败)%s\n' \
             "$BOLD" "$RESET" "$YELLOW" "$RESET"
@@ -7805,9 +7812,9 @@ _ask(){
     return 0
 }
 choose_install_channel(){
-    local _pre="${INSTALL_CHANNEL_PRESET:-${SINGBOX_CHANNEL:-any}}" _a="" _try=0 _ch=""
+    local _pre="${INSTALL_CHANNEL_PRESET:-${SINGBOX_CHANNEL:-stable}}" _a="" _try=0 _ch=""
     local _def="" _prompt="" _label="" _apk_ver="" _apk_ok=0 _range="1 或 2" _edge_ver=""
-    case "$_pre" in stable|pre) ;; *) _pre="any" ;; esac
+    case "$_pre" in stable|pre|any) ;; *) _pre="stable" ;; esac
     APK_EDGE_CHOICE=""
     if _apk_available; then
         _apk_ver="$(_apk_pkg_version_cached)"
@@ -7815,8 +7822,8 @@ choose_install_channel(){
         [ -n "$_apk_ver" ] && _apk_ok=1
     fi
     echo "  ${BOLD}选择 sing-box 内核${RESET}"
-    echo "    ${BOLD}1.${RESET} 最新版（含 alpha/beta）${GREEN} ← 推荐，18 协议全开、支持 HTTP/3${RESET}"
-    echo "    ${BOLD}2.${RESET} 正式版（stable）${DIM} — 最稳，但用不了 HTTP/3${RESET}"
+    echo "    ${BOLD}1.${RESET} 最新版（含 alpha/beta）${DIM} — 18 协议全开、支持 HTTP/3，但测试版稳定性差${RESET}"
+    echo "    ${BOLD}2.${RESET} 正式版（stable）${GREEN} ← 推荐，最稳${DIM}（用不了 HTTP/3）${RESET}"
     if _apk_available; then
         if [ "$_apk_ok" = "1" ]; then
             echo "    ${BOLD}3.${RESET} Alpine 系统包版（${GREEN}${_apk_ver}${RESET}）${DIM} — 不碰 GitHub，版本旧、无 HTTP/3${RESET}"
@@ -7987,9 +7994,9 @@ initial_install(){
     fi
     if [ "$_fresh" = "1" ]; then
         _mt1="${_INSTALL_MEM_MB:-}"
-        if [ -n "$_mt1" ] && [ "$_mt1" -le 512 ] 2>/dev/null; then
+        if [ -n "$_mt1" ] && [ "$_mt1" -le 1024 ] 2>/dev/null; then
             LOW_MEM_MODE=1
-            info "检测到 ${_mt1} MiB 小内存，已自动开启低内存模式"
+            info "检测到 ${_mt1} MiB 内存，已自动开启低内存模式"
         fi
     fi
     save_settings
@@ -8004,7 +8011,7 @@ initial_install(){
         else
             warn "系统包版安装失败（小内存机器多为内存不足被系统杀掉）"
             echo  "    自动降级：改用 GitHub 官方单文件二进制继续安装（内存占用更低）..."
-            SINGBOX_CHANNEL="${SINGBOX_CHANNEL:-any}"
+            SINGBOX_CHANNEL="${SINGBOX_CHANNEL:-stable}"
             SINGBOX_WANT_VERSION=""
             APK_USE_EDGE=0
             INSTALL_SOURCE="github"
@@ -8103,7 +8110,7 @@ fetch_singbox_release(){
     local api="https://api.github.com/repos/SagerNet/sing-box/releases?per_page=50"
     local json
     json="$(run_with_timeout 35 curl -fsSL --connect-timeout 8 --max-time 30 "$api")" || return 1
-    printf '%s' "$json" | jq -r --argjson sufs "$(_asset_suffixes_json)" --arg ch "${SINGBOX_CHANNEL:-any}" '
+    printf '%s' "$json" | jq -r --argjson sufs "$(_asset_suffixes_json)" --arg ch "${SINGBOX_CHANNEL:-stable}" '
       def want: if $ch == "stable" then (.prerelease == false)
                 elif $ch == "pre" then (.prerelease == true)
                 else true end;
@@ -8246,7 +8253,7 @@ _channel_label(){
         else printf 'Alpine 软件源（系统包版）\n'; fi
         return 0
     fi
-    case "${SINGBOX_CHANNEL:-any}" in
+    case "${SINGBOX_CHANNEL:-stable}" in
         stable) printf '最新正式版\n' ;;
         pre)    printf '最新测试版\n' ;;
         *)      printf '最新版（含 alpha/beta）\n' ;;
@@ -8315,7 +8322,7 @@ download_singbox(){
             url="$(printf '%s' "$rel" | cut -f2)"
         fi
     fi
-    if [ -z "${url:-}" ] && [ -n "$DEFAULT_NEWEST_VERSION" ] && [ "${SINGBOX_CHANNEL:-any}" != "stable" ]; then
+    if [ -z "${url:-}" ] && [ -n "$DEFAULT_NEWEST_VERSION" ] && [ "${SINGBOX_CHANNEL:-stable}" != "stable" ]; then
         warn "无法从 release 列表择优，改用内置已知最新版 v${DEFAULT_NEWEST_VERSION}"
         rel="$(fetch_singbox_version "$DEFAULT_NEWEST_VERSION")"
         if [ -n "$rel" ]; then
@@ -8324,7 +8331,7 @@ download_singbox(){
         fi
     fi
     if [ -z "${url:-}" ]; then
-        if [ "${SINGBOX_CHANNEL:-any}" = "stable" ]; then
+        if [ "${SINGBOX_CHANNEL:-stable}" = "stable" ]; then
             info "正在查询官方最新正式版（/releases/latest，仅正式版）..."
         else
             warn "仍在尝试 GitHub 官方 latest（仅正式版）"
