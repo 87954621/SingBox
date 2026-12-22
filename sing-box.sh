@@ -85,7 +85,7 @@ DEFAULT_NEWEST_VERSION="1.15.0-alpha.9"
 SINGBOX_WANT_VERSION=""
 
 APP="singbox-nat"
-VERSION="V3.9.40"
+VERSION="V3.9.41"
 BASE="/usr/local/share/${APP}"
 BIN="/usr/local/bin/sing-box"
 SB="/usr/local/bin/sb"
@@ -119,7 +119,31 @@ die(){ echo "${RED}错误：$*${RESET}"; exit 1; }
 ok(){ echo "${GREEN}✓ $*${RESET}"; }
 warn(){ echo "${YELLOW}⚠ $*${RESET}"; }
 info(){ echo "${CYAN}→ $*${RESET}"; }
-pause(){ read -r -p "按 Enter 返回..." _ || true; }
+pause(){
+    if [ -t 0 ]; then
+        read -r -p "按 Enter 返回..." _ || true
+    elif [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        read -r -p "按 Enter 返回..." _ </dev/tty || true
+    fi
+}
+
+_MENU_INPUT=""
+_menu_read(){
+    local _prompt="${1:-请选择： }"
+    while :; do
+        _MENU_INPUT=""
+        IFS= read -r -p "$_prompt" _MENU_INPUT || return 1
+        _MENU_INPUT="${_MENU_INPUT#"${_MENU_INPUT%%[![:space:]]*}"}"
+        _MENU_INPUT="${_MENU_INPUT%"${_MENU_INPUT##*[![:space:]]}"}"
+        [ -n "$_MENU_INPUT" ] && return 0
+    done
+}
+
+_bad_choice(){
+    local hint="${1:-请输入菜单中的编号}"
+    warn "无效选项 — ${hint}"
+    sleep 0.5 2>/dev/null || sleep 1
+}
 
 panel(){
     local text="$1" show_ver="${2:-ver}"
@@ -590,7 +614,8 @@ advertise_menu(){
             echo "  3. 清空全部设置${DIM}（当前未设置，无需清空）${RESET}"
         fi
         echo "  0. 返回"
-        read -r -p "请选择： " ac || ac=""
+        _menu_read "请选择： " || return
+        ac="$_MENU_INPUT"
         case "$ac" in
           1)
             echo
@@ -655,8 +680,8 @@ advertise_menu(){
               *) info "已取消" ;;
             esac
             pause ;;
-          0) return ;;
-          *) warn "无效选项"; sleep 1 ;;
+          q|Q|0) return ;;
+          *) _bad_choice ;;
         esac
     done
 }
@@ -2239,8 +2264,8 @@ lowmem_menu(){
         pause ;;
       4) lowmem_set_loglevel; pause ;;
       5) lowmem_restart; pause ;;
-      0|"") return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0|"") return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -2364,7 +2389,8 @@ upgrade_singbox(){
     fi
     printf '  %s0.%s 返回\n' "$BOLD" "$RESET"
     echo
-    read -r -p "请选择： " u || u=""
+    _menu_read "请选择： " || return 0
+    u="$_MENU_INPUT"
     local _want_ch=""
     case "$u" in
         1)
@@ -2399,7 +2425,7 @@ upgrade_singbox(){
             echo
             read -r -p "  请选择： " _li || _li=""
             [ "$_li" = "0" ] && return 0
-            [[ "$_li" =~ ^[0-9]+$ ]] || { warn "无效选项"; pause; return 1; }
+            [[ "$_li" =~ ^[0-9]+$ ]] || { _bad_choice; return 1; }
             [ "$_li" -ge 1 ] && [ "$_li" -le "${#_tags[@]}" ] || { warn "编号超出范围"; pause; return 1; }
             want="${_tags[$((_li-1))]}"
             _want_ch="" ;;
@@ -2440,8 +2466,8 @@ upgrade_singbox(){
             save_settings
             apply || warn "重启失败，请到「服务管理」手动重启"
             pause; return 0 ;;
-        0) return 0 ;;
-        *) warn "无效选项"; pause; return 1 ;;
+        q|Q|0) return 0 ;;
+        *) _bad_choice; return 1 ;;
     esac
 
     local tagver="${want#v}"
@@ -2450,7 +2476,8 @@ upgrade_singbox(){
         echo
         echo "1. 强制重新安装"
         echo "0. 返回"
-        read -r -p "请选择： " a || a=""
+        _menu_read "请选择： " || return 0
+        a="$_MENU_INPUT"
         [ "$a" = "1" ] || return 0
     else
         echo
@@ -2458,7 +2485,8 @@ upgrade_singbox(){
         echo
         echo "1. 确认"
         echo "0. 返回"
-        read -r -p "请选择： " a || a=""
+        _menu_read "请选择： " || return 0
+        a="$_MENU_INPUT"
         [ "$a" = "1" ] || { info "已取消"; pause; return 0; }
     fi
 
@@ -2930,12 +2958,13 @@ sub_qr_menu(){
         echo "  1. 默认订阅地址（按客户端 UA 自动适配）"
         echo "  2. 通用订阅地址（纯标准链接，v2rayA 等用）"
         echo "  0. 返回"
-        read -r -p "请选择： " s || s=""
+        _menu_read "请选择： " || return
+        s="$_MENU_INPUT"
         case "$s" in
           1) show_qr_for_sub node; pause ;;
           2) show_qr_for_sub std; pause ;;
-          0) return ;;
-          *) warn "无效"; sleep 1 ;;
+          q|Q|0) return ;;
+          *) _bad_choice ;;
         esac
     done
 }
@@ -3032,714 +3061,157 @@ YAML
 }
 
 clash_rule_providers(){
-    cat <<'YAML'
-rule-providers:
-  # ===== AI =====
-  OpenAI:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/OpenAI/OpenAI.yaml"
-    path: ./ruleset/OpenAI.yaml
-    interval: 86400
-  Claude:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Claude/Claude.yaml"
-    path: ./ruleset/Claude.yaml
-    interval: 86400
-  Gemini:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Gemini/Gemini.yaml"
-    path: ./ruleset/Gemini.yaml
-    interval: 86400
-  Copilot:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Copilot/Copilot.yaml"
-    path: ./ruleset/Copilot.yaml
-    interval: 86400
-  Anthropic:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Anthropic/Anthropic.yaml"
-    path: ./ruleset/Anthropic.yaml
-    interval: 86400
-  BardAI:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/BardAI/BardAI.yaml"
-    path: ./ruleset/BardAI.yaml
-    interval: 86400
-  # ===== 开发 / 工具 =====
-  GitHub:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/GitHub/GitHub.yaml"
-    path: ./ruleset/GitHub.yaml
-    interval: 86400
-  GitLab:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/GitLab/GitLab.yaml"
-    path: ./ruleset/GitLab.yaml
-    interval: 86400
-  Docker:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Docker/Docker.yaml"
-    path: ./ruleset/Docker.yaml
-    interval: 86400
-  Npmjs:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Npmjs/Npmjs.yaml"
-    path: ./ruleset/Npmjs.yaml
-    interval: 86400
-  Python:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Python/Python.yaml"
-    path: ./ruleset/Python.yaml
-    interval: 86400
-  Stackexchange:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Stackexchange/Stackexchange.yaml"
-    path: ./ruleset/Stackexchange.yaml
-    interval: 86400
-  Jetbrains:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Jetbrains/Jetbrains.yaml"
-    path: ./ruleset/Jetbrains.yaml
-    interval: 86400
-  Figma:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Figma/Figma.yaml"
-    path: ./ruleset/Figma.yaml
-    interval: 86400
-  Notion:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Notion/Notion.yaml"
-    path: ./ruleset/Notion.yaml
-    interval: 86400
-  # ===== 国际流媒体 =====
-  YouTube:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/YouTube/YouTube.yaml"
-    path: ./ruleset/YouTube.yaml
-    interval: 86400
-  YouTubeMusic:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/YouTubeMusic/YouTubeMusic.yaml"
-    path: ./ruleset/YouTubeMusic.yaml
-    interval: 86400
-  Netflix:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Netflix/Netflix.yaml"
-    path: ./ruleset/Netflix.yaml
-    interval: 86400
-  Disney:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Disney/Disney.yaml"
-    path: ./ruleset/Disney.yaml
-    interval: 86400
-  HBO:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/HBO/HBO.yaml"
-    path: ./ruleset/HBO.yaml
-    interval: 86400
-  PrimeVideo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/PrimeVideo/PrimeVideo.yaml"
-    path: ./ruleset/PrimeVideo.yaml
-    interval: 86400
-  Hulu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Hulu/Hulu.yaml"
-    path: ./ruleset/Hulu.yaml
-    interval: 86400
-  ParamountPlus:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/ParamountPlus/ParamountPlus.yaml"
-    path: ./ruleset/ParamountPlus.yaml
-    interval: 86400
-  Twitch:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Twitch/Twitch.yaml"
-    path: ./ruleset/Twitch.yaml
-    interval: 86400
-  Spotify:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Spotify/Spotify.yaml"
-    path: ./ruleset/Spotify.yaml
-    interval: 86400
-  TikTok:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/TikTok/TikTok.yaml"
-    path: ./ruleset/TikTok.yaml
-    interval: 86400
-  BiliBiliIntl:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/BiliBiliIntl/BiliBiliIntl.yaml"
-    path: ./ruleset/BiliBiliIntl.yaml
-    interval: 86400
-  ViuTV:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/ViuTV/ViuTV.yaml"
-    path: ./ruleset/ViuTV.yaml
-    interval: 86400
-  Bahamut:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Bahamut/Bahamut.yaml"
-    path: ./ruleset/Bahamut.yaml
-    interval: 86400
-  Emby:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Emby/Emby.yaml"
-    path: ./ruleset/Emby.yaml
-    interval: 86400
-  GlobalMedia:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/GlobalMedia/GlobalMedia.yaml"
-    path: ./ruleset/GlobalMedia.yaml
-    interval: 86400
-  # ===== 通讯 =====
-  Telegram:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Telegram/Telegram.yaml"
-    path: ./ruleset/Telegram.yaml
-    interval: 86400
-  # ===== 社交媒体 =====
-  Facebook:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Facebook/Facebook.yaml"
-    path: ./ruleset/Facebook.yaml
-    interval: 86400
-  Instagram:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Instagram/Instagram.yaml"
-    path: ./ruleset/Instagram.yaml
-    interval: 86400
-  Twitter:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Twitter/Twitter.yaml"
-    path: ./ruleset/Twitter.yaml
-    interval: 86400
-  Reddit:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Reddit/Reddit.yaml"
-    path: ./ruleset/Reddit.yaml
-    interval: 86400
-  Discord:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Discord/Discord.yaml"
-    path: ./ruleset/Discord.yaml
-    interval: 86400
-  Whatsapp:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Whatsapp/Whatsapp.yaml"
-    path: ./ruleset/Whatsapp.yaml
-    interval: 86400
-  Line:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Line/Line.yaml"
-    path: ./ruleset/Line.yaml
-    interval: 86400
-  Threads:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Threads/Threads.yaml"
-    path: ./ruleset/Threads.yaml
-    interval: 86400
-  # ===== 游戏平台 =====
-  Steam:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Steam/Steam.yaml"
-    path: ./ruleset/Steam.yaml
-    interval: 86400
-  PlayStation:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/PlayStation/PlayStation.yaml"
-    path: ./ruleset/PlayStation.yaml
-    interval: 86400
-  Xbox:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Xbox/Xbox.yaml"
-    path: ./ruleset/Xbox.yaml
-    interval: 86400
-  Nintendo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Nintendo/Nintendo.yaml"
-    path: ./ruleset/Nintendo.yaml
-    interval: 86400
-  Epic:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Epic/Epic.yaml"
-    path: ./ruleset/Epic.yaml
-    interval: 86400
-  Ubisoft:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Ubisoft/Ubisoft.yaml"
-    path: ./ruleset/Ubisoft.yaml
-    interval: 86400
-  EA:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/EA/EA.yaml"
-    path: ./ruleset/EA.yaml
-    interval: 86400
-  Blizzard:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Blizzard/Blizzard.yaml"
-    path: ./ruleset/Blizzard.yaml
-    interval: 86400
-  HoYoverse:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/HoYoverse/HoYoverse.yaml"
-    path: ./ruleset/HoYoverse.yaml
-    interval: 86400
-  # ===== 国内媒体 =====
-  Bilibili:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/BiliBili/BiliBili.yaml"
-    path: ./ruleset/Bilibili.yaml
-    interval: 86400
-  TencentVideo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/TencentVideo/TencentVideo.yaml"
-    path: ./ruleset/TencentVideo.yaml
-    interval: 86400
-  iQIYI:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/iQIYI/iQIYI.yaml"
-    path: ./ruleset/iQIYI.yaml
-    interval: 86400
-  Youku:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Youku/Youku.yaml"
-    path: ./ruleset/Youku.yaml
-    interval: 86400
-  Migu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Migu/Migu.yaml"
-    path: ./ruleset/Migu.yaml
-    interval: 86400
-  Douyu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Douyu/Douyu.yaml"
-    path: ./ruleset/Douyu.yaml
-    interval: 86400
-  HuYa:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/HuYa/HuYa.yaml"
-    path: ./ruleset/HuYa.yaml
-    interval: 86400
-  AcFun:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/AcFun/AcFun.yaml"
-    path: ./ruleset/AcFun.yaml
-    interval: 86400
-  DouYin:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/DouYin/DouYin.yaml"
-    path: ./ruleset/DouYin.yaml
-    interval: 86400
-  KuaiShou:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/KuaiShou/KuaiShou.yaml"
-    path: ./ruleset/KuaiShou.yaml
-    interval: 86400
-  NetEaseMusic:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/NetEaseMusic/NetEaseMusic.yaml"
-    path: ./ruleset/NetEaseMusic.yaml
-    interval: 86400
-  KugouKuwo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/KugouKuwo/KugouKuwo.yaml"
-    path: ./ruleset/KugouKuwo.yaml
-    interval: 86400
-  NetEase:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/NetEase/NetEase.yaml"
-    path: ./ruleset/NetEase.yaml
-    interval: 86400
-  Weibo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Weibo/Weibo.yaml"
-    path: ./ruleset/Weibo.yaml
-    interval: 86400
-  Sina:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Sina/Sina.yaml"
-    path: ./ruleset/Sina.yaml
-    interval: 86400
-  Zhihu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Zhihu/Zhihu.yaml"
-    path: ./ruleset/Zhihu.yaml
-    interval: 86400
-  XiaoHongShu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/XiaoHongShu/XiaoHongShu.yaml"
-    path: ./ruleset/XiaoHongShu.yaml
-    interval: 86400
-  Baidu:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Baidu/Baidu.yaml"
-    path: ./ruleset/Baidu.yaml
-    interval: 86400
-  ByteDance:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/ByteDance/ByteDance.yaml"
-    path: ./ruleset/ByteDance.yaml
-    interval: 86400
-  # ===== 国内服务（走直连）=====
-  Tencent:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Tencent/Tencent.yaml"
-    path: ./ruleset/Tencent.yaml
-    interval: 86400
-  Alibaba_Classical:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Alibaba/Alibaba_Classical.yaml"
-    path: ./ruleset/Alibaba_Classical.yaml
-    interval: 86400
-  JingDong:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/JingDong/JingDong.yaml"
-    path: ./ruleset/JingDong.yaml
-    interval: 86400
-  MeiTuan:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/MeiTuan/MeiTuan.yaml"
-    path: ./ruleset/MeiTuan.yaml
-    interval: 86400
-  Pinduoduo:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Pinduoduo/Pinduoduo.yaml"
-    path: ./ruleset/Pinduoduo.yaml
-    interval: 86400
-  XiaoMi:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/XiaoMi/XiaoMi.yaml"
-    path: ./ruleset/XiaoMi.yaml
-    interval: 86400
-  Huawei:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Huawei/Huawei.yaml"
-    path: ./ruleset/Huawei.yaml
-    interval: 86400
-  VipShop:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/VipShop/VipShop.yaml"
-    path: ./ruleset/VipShop.yaml
-    interval: 86400
-  SFExpress:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/SFExpress/SFExpress.yaml"
-    path: ./ruleset/SFExpress.yaml
-    interval: 86400
-  Eleme:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Eleme/Eleme.yaml"
-    path: ./ruleset/Eleme.yaml
-    interval: 86400
-  DiDi:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/DiDi/DiDi.yaml"
-    path: ./ruleset/DiDi.yaml
-    interval: 86400
-  XieCheng:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/XieCheng/XieCheng.yaml"
-    path: ./ruleset/XieCheng.yaml
-    interval: 86400
-  # ===== 苹果 / 微软 =====
-  Microsoft:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Microsoft/Microsoft.yaml"
-    path: ./ruleset/Microsoft.yaml
-    interval: 86400
-  OneDrive:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/OneDrive/OneDrive.yaml"
-    path: ./ruleset/OneDrive.yaml
-    interval: 86400
-  # ===== 支付 / 购物 =====
-  PayPal:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/PayPal/PayPal.yaml"
-    path: ./ruleset/PayPal.yaml
-    interval: 86400
-  Amazon:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Amazon/Amazon.yaml"
-    path: ./ruleset/Amazon.yaml
-    interval: 86400
-  eBay:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/eBay/eBay.yaml"
-    path: ./ruleset/eBay.yaml
-    interval: 86400
-  # ===== 企业 / 硬件 / 云 =====
-  Adobe:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Adobe/Adobe.yaml"
-    path: ./ruleset/Adobe.yaml
-    interval: 86400
-  Oracle:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Oracle/Oracle.yaml"
-    path: ./ruleset/Oracle.yaml
-    interval: 86400
-  Intel:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Intel/Intel.yaml"
-    path: ./ruleset/Intel.yaml
-    interval: 86400
-  Nvidia:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Nvidia/Nvidia.yaml"
-    path: ./ruleset/Nvidia.yaml
-    interval: 86400
-  Cisco:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Cisco/Cisco.yaml"
-    path: ./ruleset/Cisco.yaml
-    interval: 86400
-  Dell:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Dell/Dell.yaml"
-    path: ./ruleset/Dell.yaml
-    interval: 86400
-  HP:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/HP/HP.yaml"
-    path: ./ruleset/HP.yaml
-    interval: 86400
-  Samsung:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Samsung/Samsung.yaml"
-    path: ./ruleset/Samsung.yaml
-    interval: 86400
-  Sony:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Sony/Sony.yaml"
-    path: ./ruleset/Sony.yaml
-    interval: 86400
-  Dropbox:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Dropbox/Dropbox.yaml"
-    path: ./ruleset/Dropbox.yaml
-    interval: 86400
-  Cloudflare:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Cloudflare/Cloudflare.yaml"
-    path: ./ruleset/Cloudflare.yaml
-    interval: 86400
-  Wikimedia:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Wikimedia/Wikimedia.yaml"
-    path: ./ruleset/Wikimedia.yaml
-    interval: 86400
-  Speedtest:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Speedtest/Speedtest.yaml"
-    path: ./ruleset/Speedtest.yaml
-    interval: 86400
-  # ===== 广告 / 隐私 / 劫持 =====
-  Advertising_Classical:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Advertising/Advertising_Classical.yaml"
-    path: ./ruleset/Advertising_Classical.yaml
-    interval: 86400
-  Privacy_Classical:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Privacy/Privacy_Classical.yaml"
-    path: ./ruleset/Privacy_Classical.yaml
-    interval: 86400
-  AdGuardSDNSFilter_Classical:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/AdGuardSDNSFilter/AdGuardSDNSFilter_Classical.yaml"
-    path: ./ruleset/AdGuardSDNSFilter_Classical.yaml
-    interval: 86400
-  Hijacking:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/Hijacking/Hijacking.yaml"
-    path: ./ruleset/Hijacking.yaml
-    interval: 86400
-  # ===== Loyalsoldier：纯域名 / 纯网段（behavior 与上面不同！）=====
-  reject:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"
-    path: ./ruleset/reject.yaml
-    interval: 86400
-  private:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/private.txt"
-    path: ./ruleset/private.yaml
-    interval: 86400
-  direct:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"
-    path: ./ruleset/direct.yaml
-    interval: 86400
-  proxy:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt"
-    path: ./ruleset/proxy.yaml
-    interval: 86400
-  gfw:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt"
-    path: ./ruleset/gfw.yaml
-    interval: 86400
-  tld-not-cn:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/tld-not-cn.txt"
-    path: ./ruleset/tld-not-cn.yaml
-    interval: 86400
-  apple:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/apple.txt"
-    path: ./ruleset/apple.yaml
-    interval: 86400
-  icloud:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/icloud.txt"
-    path: ./ruleset/icloud.yaml
-    interval: 86400
-  google:
-    type: http
-    behavior: domain
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/google.txt"
-    path: ./ruleset/google.yaml
-    interval: 86400
-  cncidr:
-    type: http
-    behavior: ipcidr
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/cncidr.txt"
-    path: ./ruleset/cncidr.yaml
-    interval: 86400
-  lancidr:
-    type: http
-    behavior: ipcidr
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt"
-    path: ./ruleset/lancidr.yaml
-    interval: 86400
-  telegramcidr:
-    type: http
-    behavior: ipcidr
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/telegramcidr.txt"
-    path: ./ruleset/telegramcidr.yaml
-    interval: 86400
-  # applications 是 **PROCESS-NAME** 列表（代理客户端 / BT 软件进程名），
-  # 所以 behavior 必须是 classical 而不是 domain —— 这是实测过的。
-  applications:
-    type: http
-    behavior: classical
-    url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/applications.txt"
-    path: ./ruleset/applications.yaml
-    interval: 86400
-YAML
+    local -a _rows=(
+        "G|AI"
+        "E|OpenAI|classical|b"
+        "E|Claude|classical|b"
+        "E|Gemini|classical|b"
+        "E|Copilot|classical|b"
+        "E|Anthropic|classical|b"
+        "E|BardAI|classical|b"
+        "G|开发 / 工具"
+        "E|GitHub|classical|b"
+        "E|GitLab|classical|b"
+        "E|Docker|classical|b"
+        "E|Npmjs|classical|b"
+        "E|Python|classical|b"
+        "E|Stackexchange|classical|b"
+        "E|Jetbrains|classical|b"
+        "E|Figma|classical|b"
+        "E|Notion|classical|b"
+        "G|国际流媒体"
+        "E|YouTube|classical|b"
+        "E|YouTubeMusic|classical|b"
+        "E|Netflix|classical|b"
+        "E|Disney|classical|b"
+        "E|HBO|classical|b"
+        "E|PrimeVideo|classical|b"
+        "E|Hulu|classical|b"
+        "E|ParamountPlus|classical|b"
+        "E|Twitch|classical|b"
+        "E|Spotify|classical|b"
+        "E|TikTok|classical|b"
+        "E|BiliBiliIntl|classical|b"
+        "E|ViuTV|classical|b"
+        "E|Bahamut|classical|b"
+        "E|Emby|classical|b"
+        "E|GlobalMedia|classical|b"
+        "G|通讯"
+        "E|Telegram|classical|b"
+        "G|社交媒体"
+        "E|Facebook|classical|b"
+        "E|Instagram|classical|b"
+        "E|Twitter|classical|b"
+        "E|Reddit|classical|b"
+        "E|Discord|classical|b"
+        "E|Whatsapp|classical|b"
+        "E|Line|classical|b"
+        "E|Threads|classical|b"
+        "G|游戏平台"
+        "E|Steam|classical|b"
+        "E|PlayStation|classical|b"
+        "E|Xbox|classical|b"
+        "E|Nintendo|classical|b"
+        "E|Epic|classical|b"
+        "E|Ubisoft|classical|b"
+        "E|EA|classical|b"
+        "E|Blizzard|classical|b"
+        "E|HoYoverse|classical|b"
+        "G|国内媒体"
+        "E|Bilibili|classical|b:BiliBili/BiliBili.yaml"
+        "E|TencentVideo|classical|b"
+        "E|iQIYI|classical|b"
+        "E|Youku|classical|b"
+        "E|Migu|classical|b"
+        "E|Douyu|classical|b"
+        "E|HuYa|classical|b"
+        "E|AcFun|classical|b"
+        "E|DouYin|classical|b"
+        "E|KuaiShou|classical|b"
+        "E|NetEaseMusic|classical|b"
+        "E|KugouKuwo|classical|b"
+        "E|NetEase|classical|b"
+        "E|Weibo|classical|b"
+        "E|Sina|classical|b"
+        "E|Zhihu|classical|b"
+        "E|XiaoHongShu|classical|b"
+        "E|Baidu|classical|b"
+        "E|ByteDance|classical|b"
+        "C|===== 国内服务（走直连）====="
+        "E|Tencent|classical|b"
+        "E|Alibaba_Classical|classical|b:Alibaba/Alibaba_Classical.yaml"
+        "E|JingDong|classical|b"
+        "E|MeiTuan|classical|b"
+        "E|Pinduoduo|classical|b"
+        "E|XiaoMi|classical|b"
+        "E|Huawei|classical|b"
+        "E|VipShop|classical|b"
+        "E|SFExpress|classical|b"
+        "E|Eleme|classical|b"
+        "E|DiDi|classical|b"
+        "E|XieCheng|classical|b"
+        "G|苹果 / 微软"
+        "E|Microsoft|classical|b"
+        "E|OneDrive|classical|b"
+        "G|支付 / 购物"
+        "E|PayPal|classical|b"
+        "E|Amazon|classical|b"
+        "E|eBay|classical|b"
+        "G|企业 / 硬件 / 云"
+        "E|Adobe|classical|b"
+        "E|Oracle|classical|b"
+        "E|Intel|classical|b"
+        "E|Nvidia|classical|b"
+        "E|Cisco|classical|b"
+        "E|Dell|classical|b"
+        "E|HP|classical|b"
+        "E|Samsung|classical|b"
+        "E|Sony|classical|b"
+        "E|Dropbox|classical|b"
+        "E|Cloudflare|classical|b"
+        "E|Wikimedia|classical|b"
+        "E|Speedtest|classical|b"
+        "G|广告 / 隐私 / 劫持"
+        "E|Advertising_Classical|classical|b:Advertising/Advertising_Classical.yaml"
+        "E|Privacy_Classical|classical|b:Privacy/Privacy_Classical.yaml"
+        "E|AdGuardSDNSFilter_Classical|classical|b:AdGuardSDNSFilter/AdGuardSDNSFilter_Classical.yaml"
+        "E|Hijacking|classical|b"
+        "C|===== Loyalsoldier：纯域名 / 纯网段（behavior 与上面不同！）====="
+        "E|reject|domain|l"
+        "E|private|domain|l"
+        "E|direct|domain|l"
+        "E|proxy|domain|l"
+        "E|gfw|domain|l"
+        "E|tld-not-cn|domain|l"
+        "E|apple|domain|l"
+        "E|icloud|domain|l"
+        "E|google|domain|l"
+        "E|cncidr|ipcidr|l"
+        "E|lancidr|ipcidr|l"
+        "E|telegramcidr|ipcidr|l"
+        "C|applications 是 **PROCESS-NAME** 列表（代理客户端 / BT 软件进程名），"
+        "C|所以 behavior 必须是 classical 而不是 domain —— 这是实测过的。"
+        "E|applications|classical|l"
+    )
+    echo "rule-providers:"
+    local _row _k _n _b _u _url
+    local _bm="https://cdn.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash"
+    local _lo="https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release"
+    for _row in "${_rows[@]}"; do
+        IFS='|' read -r _k _n _b _u <<<"$_row"
+        case "$_k" in
+            G) printf '  # ===== %s =====\n' "$_n" ;;
+            C) printf '  # %s\n' "$_n" ;;
+            E)
+                case "$_u" in
+                    b)   _url="${_bm}/${_n}/${_n}.yaml" ;;
+                    b:*) _url="${_bm}/${_u#b:}" ;;
+                    l)   _url="${_lo}/${_n}.txt" ;;
+                    *)   _url="$_u" ;;
+                esac
+                printf '  %s:\n    type: http\n    behavior: %s\n    url: "%s"\n    path: ./ruleset/%s.yaml\n    interval: 86400\n' "$_n" "$_b" "$_url" "$_n" ;;
+        esac
+    done
 }
 
 clash_rules_full(){
@@ -5012,7 +4484,8 @@ sub_choose_backend(){
     echo
     [ "$has_py" = 0 ] && info "本机没有可用的 Python，建议使用 nginx 方案（选 1）"
     while :; do
-        read -r -p "  请选择 [1/2]： " b || b=""
+        _menu_read "  请选择 [1/2]： " || return 1
+        b="$_MENU_INPUT"
         case "$b" in
             1)
                 if [ "$has_ngx" = 1 ]; then
@@ -5456,7 +4929,8 @@ subhttp_menu(){
         echo "9. 切换实现方式（nginx / Python）"
         echo "10. 卸载订阅后端（移除 nginx 包 / Python 残留）"
         echo "0. 返回"
-        read -r -p "请选择： " x || x=""
+        _menu_read "请选择： " || return
+        x="$_MENU_INPUT"
         case "$x" in
           1) sub_start; pause ;;
           2) sub_stop; pause ;;
@@ -5498,8 +4972,8 @@ subhttp_menu(){
             pause ;;
           10)
             sub_uninstall_backend; pause ;;
-          0) return ;;
-          *) warn "无效选项"; sleep 1 ;;
+          q|Q|0) return ;;
+          *) _bad_choice ;;
         esac
     done
 }
@@ -6074,7 +5548,8 @@ argo_menu(){
     echo "  4. 停止 / 移除 Argo 服务（节点记录保留）"
     echo "  5. 切换传输协议（http2 ↔ quic，出站 443 被限时用 quic）"
     echo "  0. 返回"
-    read -r -p "请选择： " a || a=""
+    _menu_read "请选择： " || return
+    a="$_MENU_INPUT"
     case "$a" in
       1)
         if [ "${INIT:-none}" = "none" ]; then
@@ -6141,8 +5616,8 @@ argo_menu(){
             info "下次部署 Argo 时生效（Token 隧道请重新执行第 2 项）"
         fi
         pause ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -6155,11 +5630,12 @@ node_menu(){
     echo
     print_protocol_list
     echo
-    read -r -p "请选择： " menu_no || menu_no=""
+    _menu_read "请选择： " || return
+    menu_no="$_MENU_INPUT"
     BATCH_MODE=0
-    [ "$menu_no" = "0" ] && return
+    case "$menu_no" in 0|q|Q) return ;; esac
     c="$(menu_id_to_raw "$menu_no")"
-    [ -n "$c" ] || { warn "无效选项"; sleep 1; continue; }
+    [ -n "$c" ] || { _bad_choice; continue; }
     if [ "$c" = "99" ]; then argo_menu; continue; fi
     backup
     local _drc=0
@@ -6182,7 +5658,7 @@ node_menu(){
       16) add_shadowtls || _drc=$? ;;
       17) add_snell || _drc=$? ;;
       18) add_snell_v6 || _drc=$? ;;
-      *) warn "无效选项"; pause; continue ;;
+      *) _bad_choice; continue ;;
     esac
     if [ "$_drc" -ne 0 ]; then
         if [ -n "${CURRENT_SNAPSHOT:-}" ] && [ -f "$CURRENT_SNAPSHOT/config.json" ] \
@@ -6227,8 +5703,9 @@ batch_menu(){
     print_protocol_list
     echo
     echo "输入编号（空格分隔，如：1 2 4），或 all 全选："
-    read -r -p "请选择： " list || list=""
-    if [ "$list" = "0" ] || [ "$list" = "$((${#MENU_IDS[@]}+1))" ]; then return; fi
+    _menu_read "请选择： " || return
+    list="$_MENU_INPUT"
+    if [ "$list" = "0" ] || [ "$list" = q ] || [ "$list" = Q ] || [ "$list" = "$((${#MENU_IDS[@]}+1))" ]; then return; fi
     if [ "$list" = all ]; then
         list=""
         local _i
@@ -6304,7 +5781,7 @@ batch_menu(){
         read -r -p "  请选择 [1]： " _m || _m=""
         case "${_m:-1}" in
             2) MODE_OVERWRITE=1 ;;
-            0) info "已取消"; pause; return ;;
+            q|Q|0) info "已取消"; pause; return ;;
             *) MODE_OVERWRITE=0 ;;
         esac
         if [ "$MODE_OVERWRITE" = 0 ]; then
@@ -6497,7 +5974,8 @@ client_menu(){
     echo "  0. 返回"
     echo
     info "要找「入站 IP / 端口映射」？在菜单 3「网络与端口」里。"
-    read -r -p "请选择： " c || c=""
+    _menu_read "请选择： " || return
+    c="$_MENU_INPUT"
     case "$c" in
       1)
         echo
@@ -6515,7 +5993,7 @@ client_menu(){
         echo
         echo "当前：${BOLD}$FINGERPRINT${RESET}"
         echo "可选：输入序号，或直接输入自定义指纹值"
-        read -r -p "请选择/输入 [回车保持不变]： " a || a=""
+        read -r -p "请选择/输入 [回车保持不变]： " a || return
         [ -n "$a" ] || { info "保持 $FINGERPRINT 不变"; pause; continue; }
         case "$a" in
             1) a=chrome ;;
@@ -6555,12 +6033,13 @@ client_menu(){
         echo "1. 开启"
         echo "2. 关闭"
         echo "0. 返回"
-        read -r -p "请选择： " u || u=""
+        _menu_read "请选择： " || return
+        u="$_MENU_INPUT"
         case "$u" in
           1) UOT_ENABLED=1; save_settings; export_all 2>/dev/null; ok "UoT 已开启，订阅已重新生成" ;;
           2) UOT_ENABLED=0; save_settings; export_all 2>/dev/null; ok "UoT 已关闭，订阅已重新生成" ;;
-          0) continue ;;
-          *) warn "无效"; sleep 1; continue ;;
+          q|Q|0) continue ;;
+          *) _bad_choice; continue ;;
         esac
         pause ;;
       3)
@@ -6601,7 +6080,8 @@ client_menu(){
         echo "  2. 清空前缀，改回用国旗"
         echo "  3. 立即把已有节点按当前规则重命名"
         echo "  0. 返回"
-        read -r -p "请选择： " nn || nn=""
+        _menu_read "请选择： " || return
+        nn="$_MENU_INPUT"
         case "$nn" in
           1)
             read -r -p "  输入前缀（直接回车取消）： " _np || _np=""
@@ -6619,14 +6099,14 @@ client_menu(){
             else
               warn "重命名失败"
             fi ;;
-          0) continue ;;
-          *) warn "无效选项"; sleep 1; continue ;;
+          q|Q|0) continue ;;
+          *) _bad_choice; continue ;;
         esac
         pause ;;
       6) cert_insecure_menu ;;
       7) clash_rule_mode_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -6658,13 +6138,14 @@ cert_insecure_menu(){
     echo "  2. 自动分派      —— 标准链接用 pcs、小火箭用 allowInsecure，兼容最广"
     echo "  3. 指纹钉死 pcs  —— 最安全；适合只用 v2rayN / Xray，其它客户端需自己开"
     echo "  0. 返回"
-    read -r -p "请选择： " cc || cc=""
+    _menu_read "请选择： " || return
+    cc="$_MENU_INPUT"
     case "$cc" in
       1) LINK_CERT_INSECURE=insecure ;;
       2) LINK_CERT_INSECURE=auto ;;
       3) LINK_CERT_INSECURE=pcs ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1; continue ;;
+      q|Q|0) return ;;
+      *) _bad_choice; continue ;;
     esac
     save_settings; export_all 2>/dev/null
     ok "证书放行策略已设为：${LINK_CERT_INSECURE}"
@@ -6704,12 +6185,13 @@ clash_rule_mode_menu(){
     echo "  1. 完整分流（推荐）"
     echo "  2. 精简分流"
     echo "  0. 返回"
-    read -r -p "请选择： " cm || cm=""
+    _menu_read "请选择： " || return
+    cm="$_MENU_INPUT"
     case "$cm" in
       1) CLASH_RULE_MODE=full ;;
       2) CLASH_RULE_MODE=simple ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1; continue ;;
+      q|Q|0) return ;;
+      *) _bad_choice; continue ;;
     esac
     save_settings; export_all 2>/dev/null
     ok "Clash 分流模式已设为：${CLASH_RULE_MODE}"
@@ -6733,27 +6215,30 @@ port_menu(){
     echo "  4. 修改 UDP 默认开始端口"
     echo "  5. 查看节点端口"
     echo "  0. 返回"
-    read -r -p "请选择： " c || c=""
+    _menu_read "请选择： " || return
+    c="$_MENU_INPUT"
     case "$c" in
       1)
-        read -r -p "TCP 最小端口： " a; read -r -p "TCP 最大端口： " b
+        _menu_read "TCP 最小端口： " || return; a="$_MENU_INPUT"
+        _menu_read "TCP 最大端口： " || return; b="$_MENU_INPUT"
         valid_port "$a" && valid_port "$b" && [ "$a" -lt "$b" ] || { warn "范围无效"; pause; continue; }
         MIN_TCP="$a"; MAX_TCP="$b"; if ! port_in_range "$DEFAULT_TCP_START" tcp; then DEFAULT_TCP_START="$a"; fi; save_settings; ok "TCP范围已保存"; pause ;;
       2)
-        read -r -p "UDP 最小端口： " a; read -r -p "UDP 最大端口： " b
+        _menu_read "UDP 最小端口： " || return; a="$_MENU_INPUT"
+        _menu_read "UDP 最大端口： " || return; b="$_MENU_INPUT"
         valid_port "$a" && valid_port "$b" && [ "$a" -lt "$b" ] || { warn "范围无效"; pause; continue; }
         MIN_UDP="$a"; MAX_UDP="$b"; if ! port_in_range "$DEFAULT_UDP_START" udp; then DEFAULT_UDP_START="$a"; fi; save_settings; ok "UDP范围已保存"; pause ;;
       3)
-        read -r -p "TCP默认开始端口： " a
+        _menu_read "TCP默认开始端口： " || return; a="$_MENU_INPUT"
         valid_port "$a" && port_in_range "$a" tcp || { warn "端口无效"; pause; continue; }
         DEFAULT_TCP_START="$a"; save_settings; pause ;;
       4)
-        read -r -p "UDP默认开始端口： " a
+        _menu_read "UDP默认开始端口： " || return; a="$_MENU_INPUT"
         valid_port "$a" && port_in_range "$a" udp || { warn "端口无效"; pause; continue; }
         DEFAULT_UDP_START="$a"; save_settings; pause ;;
       5) jq -r '.[] | "\(.name)\t\(.proto)\t\(.port)"' "$NODES"; pause ;;
-      0) return ;;
-      *) warn "无效"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -6767,7 +6252,7 @@ change_node_port(){
     jq -r 'to_entries[] | "  \(.key+1). \(.value.name)  [\(.value.proto)]  \(.value.port)"' "$NODES"
     local n idx
     read -r -p "  选择要修改的节点编号（0 取消）： " n || n=""
-    [ "$n" = "0" ] && return 0
+    case "$n" in 0|q|Q) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) warn "无效输入"; return 1 ;; esac
     idx=$((n-1))
     [ "$idx" -ge 0 ] && [ "$idx" -lt "$total" ] || { warn "节点编号不存在"; return 1; }
@@ -6867,7 +6352,8 @@ manage_nodes(){
     echo "7. 重命名节点（按国家+协议 / 加前缀 / 单个改名）"
     echo "8. 清理孤儿入站（config 里有、节点列表里没有）"
     echo "0. 返回"
-    read -r -p "请选择： " c || c=""
+    _menu_read "请选择： " || return
+    c="$_MENU_INPUT"
     case "$c" in
       8) clear; cleanup_orphan_inbounds; pause; continue ;;
       7)
@@ -6878,7 +6364,8 @@ manage_nodes(){
         echo "2. 全部加统一前缀"
         echo "3. 单个节点改名"
         echo "0. 返回"
-        read -r -p "请选择： " rn || rn=""
+        _menu_read "请选择： " || return
+        rn="$_MENU_INPUT"
         case "$rn" in
           1)
             if rename_nodes_default; then
@@ -6894,7 +6381,8 @@ manage_nodes(){
             pause ;;
           3)
             jq -r 'to_entries[] | "\(.key+1). \(.value.name)"' "$NODES"
-            read -r -p "输入编号： " _n || _n=""
+            _menu_read "输入编号： " || return
+            _n="$_MENU_INPUT"
             [[ "$_n" =~ ^[0-9]+$ ]] || { warn "无效"; pause; continue; }
             local _i=$((_n-1)) _cnt
             _cnt="$(jq 'length' "$NODES")"
@@ -6905,13 +6393,14 @@ manage_nodes(){
                 "$NODES" > "$NODES.tmp" 2>/dev/null && mv "$NODES.tmp" "$NODES" || { rm -f "$NODES.tmp"; warn "改名失败"; pause; continue; }
             export_all >/dev/null 2>&1; ok "已改名为：$_new"
             pause ;;
-          0) continue ;;
-          *) warn "无效"; sleep 1 ;;
+          q|Q|0) continue ;;
+          *) _bad_choice ;;
         esac ;;
       6) clear; change_node_port; pause; continue ;;
       1)
         jq -r 'to_entries[] | "\(.key+1). \(.value.name) : \(.value.proto) \(.value.port)"' "$NODES"
-        read -r -p "输入编号： " n
+        _menu_read "输入编号： " || return
+        n="$_MENU_INPUT"
         [[ "$n" =~ ^[0-9]+$ ]] || { warn "无效"; pause; continue; }
         idx=$((n-1))
         count="$(jq 'length' "$NODES")"
@@ -6936,7 +6425,7 @@ manage_nodes(){
         if validate; then apply; export_all; ok "节点已删除"; else warn "删除后配置检查失败"; fi
         pause ;;
       2)
-        read -r -p "输入 DELETE 确认： " x
+        read -r -p "输入 DELETE 确认： " x || x=""
         [ "$x" = DELETE ] || { warn "已取消"; pause; continue; }
         echo '[]' >"$NODES"; init_files
         jq '.inbounds=[]' "$CONF" >"$CONF.tmp" && mv "$CONF.tmp" "$CONF"
@@ -6948,11 +6437,13 @@ manage_nodes(){
         echo "1. 单个节点"
         echo "2. 全部节点"
         echo "0. 返回"
-        read -r -p "请选择： " q || q=""
+        _menu_read "请选择： " || return
+        q="$_MENU_INPUT"
         case "$q" in
           1)
             jq -r 'to_entries[] | "\(.key+1). \(.value.name) : \(.value.proto) \(.value.port)"' "$NODES"
-            read -r -p "输入编号： " n
+            _menu_read "输入编号： " || return
+            n="$_MENU_INPUT"
             [[ "$n" =~ ^[0-9]+$ ]] || { warn "无效"; pause; continue; }
             idx=$((n-1))
             count="$(jq 'length' "$NODES")"
@@ -6960,11 +6451,11 @@ manage_nodes(){
             show_qr_for_node "$idx"
             pause ;;
           2) show_qr_all; pause ;;
-          0) continue ;;
-          *) warn "无效"; sleep 1 ;;
+          q|Q|0) continue ;;
+          *) _bad_choice ;;
         esac ;;
-      0) return ;;
-      *) warn "无效"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -6986,7 +6477,8 @@ service_menu(){
     echo "5. 检查配置"
     echo "6. 内存体检 / 低内存模式  ${DIM}（小内存 NAT 机器建议看看）${RESET}"
     echo "0. 返回"
-    read -r -p "请选择： " x || x=""
+    _menu_read "请选择： " || return
+    x="$_MENU_INPUT"
     case "$x" in
       1) status; pause ;;
       2) apply; pause ;;
@@ -6994,8 +6486,8 @@ service_menu(){
       4) if [ "$INIT" = systemd ]; then systemctl start sing-box; elif [ "$INIT" = openrc ]; then rc-service sing-box start; fi; pause ;;
       5) validate; pause ;;
       6) lowmem_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7034,15 +6526,16 @@ singbox_menu(){
     echo "0. 返回"
     echo
     echo "  ${DIM}需要彻底删除（含配置/节点/本脚本）请用主菜单的「卸载」${RESET}"
-    read -r -p "请选择： " x || x=""
+    _menu_read "请选择： " || return
+    x="$_MENU_INPUT"
     case "$x" in
       1) sb_version_detail; pause ;;
       2) upgrade_singbox ;;
       3) reinstall_singbox_bin ;;
       4) sb_conf_info ;;
       5) remove_singbox_bin ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7167,7 +6660,8 @@ sub_menu(){
     echo "7. 订阅链接二维码（手机扫码导入）"
     echo "8. 订阅服务（主菜单 6「订阅」→ 订阅服务，是同一个）"
     echo "0. 返回"
-    read -r -p "请选择： " x || x=""
+    _menu_read "请选择： " || return
+    x="$_MENU_INPUT"
     case "$x" in
       1) export_all >/dev/null 2>&1; copy_links; pause ;;
       2) qr_menu ;;
@@ -7177,8 +6671,8 @@ sub_menu(){
       6) cat "$CONF"; pause ;;
       7) sub_qr_menu ;;
       8) subhttp_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7189,7 +6683,8 @@ v2rayn_sub_menu(){
     echo "2. 查看 v2rayN 订阅原文（base64）"
     echo "3. 复制 v2rayN 订阅到剪贴板"
     echo "0. 返回"
-    read -r -p "请选择： " q || q=""
+    _menu_read "请选择： " || return
+    q="$_MENU_INPUT"
     case "$q" in
       1)
         export_v2rayn >/dev/null 2>&1
@@ -7209,8 +6704,8 @@ v2rayn_sub_menu(){
         if [ ! -s "$SUBDIR/v2rayn_subscribe.txt" ]; then warn "暂无节点"; pause; continue; fi
         copy_text "$(cat "$SUBDIR/v2rayn_subscribe.txt")"
         pause ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7222,7 +6717,8 @@ shadowrocket_sub_menu(){
     echo "3. 复制订阅到剪贴板"
     echo "4. 显示「通用订阅」URL（v2rayA 等未识别客户端用）"
     echo "0. 返回"
-    read -r -p "请选择： " q || q=""
+    _menu_read "请选择： " || return
+    q="$_MENU_INPUT"
     case "$q" in
       1)
         export_shadowrocket >/dev/null 2>&1
@@ -7257,8 +6753,8 @@ shadowrocket_sub_menu(){
         echo "  ${DIM}提示：v2rayA 用 xray 系内核，不支持 naive（NaiveProxy）和${RESET}"
         echo "  ${DIM}ShadowTLS，这两个协议不会出现在它的节点列表里，属正常现象。${RESET}"
         pause ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7269,7 +6765,8 @@ clash_sub_menu(){
     echo "2. 复制 Clash 订阅到剪贴板"
     echo "3. 下载 Clash 配置文件（浏览器直接下载 / scp）"
     echo "0. 返回"
-    read -r -p "请选择： " q || q=""
+    _menu_read "请选择： " || return
+    q="$_MENU_INPUT"
     case "$q" in
       1) export_clash >/dev/null 2>&1; cat "$SUBDIR/clash.yaml"; pause ;;
       2) export_clash >/dev/null 2>&1
@@ -7310,8 +6807,8 @@ clash_sub_menu(){
         warn "本地文件不会自动更新 —— 以后改了节点要重新下载；"
         info "想让它自己跟着变，就用「订阅地址」而不是文件（客户端定时拉取）"
         pause ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7327,11 +6824,13 @@ qr_menu(){
     echo "2. 全部节点"
     echo "3. 安装二维码工具（qrencode）"
     echo "0. 返回"
-    read -r -p "请选择： " q || q=""
+    _menu_read "请选择： " || return
+    q="$_MENU_INPUT"
     case "$q" in
       1)
         jq -r 'to_entries[] | "\(.key+1). \(.value.name) : \(.value.proto) \(.value.port)"' "$NODES"
-        read -r -p "输入编号： " n || n=""
+        _menu_read "输入编号： " || return
+        n="$_MENU_INPUT"
         [[ "$n" =~ ^[0-9]+$ ]] || { warn "无效"; pause; continue; }
         local idx=$((n-1)) count
         count="$(jq 'length' "$NODES")"
@@ -7342,8 +6841,8 @@ qr_menu(){
         QRCODE_ASKED=0
         if ensure_qrencode; then ok "二维码工具已就绪"; else warn "未安装，二维码功能仍不可用"; fi
         pause ;;
-      0) return ;;
-      *) warn "无效"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7368,12 +6867,13 @@ network_detect_menu(){
     echo "3. 强制按「UDP 不可用」只显示 TCP 协议"
     echo "0. 返回"
     local u=""
-    read -r -p "请选择： " u || u=""
+    _menu_read "请选择： " || return 0
+    u="$_MENU_INPUT"
     case "$u" in
-      1|0) : ;;
+      1|0|q|Q) : ;;
       2) UDP_OK=1; UDP_HINT="用户手动设为可用"; ok "已切换为显示全部协议" ;;
       3) UDP_OK=0; UDP_HINT="用户手动设为不可用"; ok "已切换为只显示 TCP 协议" ;;
-      *) warn "无效选项"; sleep 1 ;;
+      *) _bad_choice ;;
     esac
     case "$u" in
       2|3)
@@ -7392,13 +6892,14 @@ deploy_menu(){
     echo "3. Argo 隧道节点（无公网端口时用）"
     echo "0. 返回"
     local d=""
-    read -r -p "请选择： " d || d=""
+    _menu_read "请选择： " || return
+    d="$_MENU_INPUT"
     case "$d" in
       1) node_menu ;;
       2) batch_menu ;;
       3) argo_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7411,13 +6912,14 @@ network_menu(){
     echo "3. 入站 IP / 端口映射（客户端连不上时用）"
     echo "0. 返回"
     local n=""
-    read -r -p "请选择： " n || n=""
+    _menu_read "请选择： " || return
+    n="$_MENU_INPUT"
     case "$n" in
       1) port_menu ;;
       2) network_detect_menu; pause ;;
       3) advertise_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7430,13 +6932,14 @@ service_hub_menu(){
     echo "3. 检查管理器更新"
     echo "0. 返回"
     local h=""
-    read -r -p "请选择： " h || h=""
+    _menu_read "请选择： " || return
+    h="$_MENU_INPUT"
     case "$h" in
       1) service_menu ;;
       2) singbox_menu ;;
       3) check_update; pause ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7448,12 +6951,13 @@ subscription_menu(){
     echo "2. 订阅服务（后端 / URL / 日志）"
     echo "0. 返回"
     local b=""
-    read -r -p "请选择： " b || b=""
+    _menu_read "请选择： " || return
+    b="$_MENU_INPUT"
     case "$b" in
       1) sub_menu ;;
       2) subhttp_menu ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7465,12 +6969,13 @@ system_hub_menu(){
     echo "2. 自检 / 修复"
     echo "0. 返回"
     local y=""
-    read -r -p "请选择： " y || y=""
+    _menu_read "请选择： " || return
+    y="$_MENU_INPUT"
     case "$y" in
       1) clear; system_info; pause ;;
       2) self_repair ;;
-      0) return ;;
-      *) warn "无效选项"; sleep 1 ;;
+      q|Q|0) return ;;
+      *) _bad_choice ;;
     esac
   done
 }
@@ -7569,9 +7074,10 @@ menu(){
     echo
     printf '  %s%2d.%s %s\n' "$BOLD" "0" "$RESET" "退出"
     echo
-    echo "  ${DIM}快捷：${RESET}${BOLD}r${RESET}${DIM}=重启  ${RESET}${BOLD}e${RESET}${DIM}=导出全部  ${RESET}${BOLD}s${RESET}${DIM}=状态  ${RESET}${BOLD}v${RESET}${DIM}=内核版本${RESET}"
+    echo "  ${DIM}快捷：${RESET}${BOLD}r${RESET}${DIM}=重启  ${RESET}${BOLD}e${RESET}${DIM}=导出全部  ${RESET}${BOLD}s${RESET}${DIM}=状态  ${RESET}${BOLD}v${RESET}${DIM}=内核版本  ${RESET}${BOLD}q${RESET}${DIM}=退出${RESET}"
     echo
-    read -r -p "请选择： " c || c=""
+    _menu_read "请选择 [0-10]： " || exit 0
+    c="$_MENU_INPUT"
     case "$c" in
       1) deploy_menu ;;
       2) manage_nodes ;;
@@ -7583,12 +7089,12 @@ menu(){
       8) system_hub_menu ;;
       9) uninstall ;;
       10) clear; check_update ;;
-      0) exit 0 ;;
+      q|Q|0) exit 0 ;;
       r|R) apply; pause ;;
       e|E) clear; export_all; ok "已导出到 ${SUBDIR}"; pause ;;
       s|S) clear; status; pause ;;
       v|V) clear; sb_version_detail; pause ;;
-      *) warn "无效选项：请输入 0-10 的编号，或快捷键 r/e/s/v"; sleep 1 ;;
+      *) _bad_choice "请输入 0-10 的编号，或 r/e/s/v/q" ;;
     esac
   done
 }
