@@ -85,7 +85,7 @@ DEFAULT_NEWEST_VERSION="1.15.0-alpha.9"
 SINGBOX_WANT_VERSION=""
 
 APP="singbox-nat"
-VERSION="V3.9.41"
+VERSION="V3.9.43"
 BASE="/usr/local/share/${APP}"
 BIN="/usr/local/bin/sing-box"
 SB="/usr/local/bin/sb"
@@ -208,6 +208,24 @@ kvf(){
     pad=$((10-w)); [ "$pad" -lt 0 ] && pad=0
     printf '%*s%s%s%s%*s %s\n' "$indent" "" "$DIM" "$k" "$RESET" "$pad" "" "$v"
 }
+mi(){
+    local no="$1" title="$2" desc="${3:-}" color="${4:-}"
+    printf '  %s%2s%s  ' "$DIM" "$no" "$RESET"
+    if [ -n "$color" ]; then
+        printf '%s%s%s%s' "$BOLD" "$color" "$title" "$RESET"
+    else
+        printf '%s%s%s' "$BOLD" "$title" "$RESET"
+    fi
+    if [ -n "$desc" ]; then
+        local w pad
+        w="$(dwidth "$title")"
+        pad=$((12 - w)); [ "$pad" -lt 2 ] && pad=2
+        printf '%*s%s%s%s' "$pad" "" "$DIM" "$desc" "$RESET"
+    fi
+    printf '\n'
+}
+mi_back(){ printf '  %s%2s  %s%s\n' "$DIM" "0" "返回（q）" "$RESET"; }
+section(){ printf '  %s── %s ──%s\n' "$DIM" "$1" "$RESET"; }
 status_dot(){
     if [ "$1" = "1" ]; then printf '%s●%s' "$GREEN" "$RESET"
     else printf '%s●%s' "$RED" "$RESET"; fi
@@ -605,15 +623,15 @@ advertise_menu(){
         info "  · 端口映射 —— 服务商面板写的「外部端口 ↔ 内部端口」，外部起始填这里"
         hr
         if advertise_active; then
-            echo "  1. 设置入站（客户端连接）IP"
-            echo "  2. 设置端口映射起始端口"
-            echo "  3. 清空全部设置（恢复用出站 IP / 本机端口）"
+            mi 1 "设置入站（客户端连接）IP" "NAT 机器填内网 IP，客户端连这个地址"
+            mi 2 "设置端口映射起始端口" "端口段被映射到本机时用"
+            mi 3 "清空全部设置" "恢复用出站 IP / 本机端口"
         else
-            echo "  1. 设置入站（客户端连接）IP        ${DIM}← 连不上先试这个${RESET}"
-            echo "  2. 设置端口映射起始端口            ${DIM}← 端口对不上再试这个${RESET}"
-            echo "  3. 清空全部设置${DIM}（当前未设置，无需清空）${RESET}"
+            mi 1 "设置入站（客户端连接）IP" "← 连不上先试这个"
+            mi 2 "设置端口映射起始端口" "← 端口对不上再试这个"
+            mi 3 "清空全部设置" "当前未设置，无需清空"
         fi
-        echo "  0. 返回"
+        mi_back
         _menu_read "请选择： " || return
         ac="$_MENU_INPUT"
         case "$ac" in
@@ -1779,9 +1797,9 @@ ensure_http_version(){
     echo "  ${DIM}说明：HTTP/2 的显式声明、以及 HTTP/3（QUIC）都要靠 version 字段；${RESET}"
     echo "  ${DIM}它从 1.15.0-alpha.7 开始提供，官方正式版目前还停在 1.14.x。${RESET}"
     echo
-    echo "  1. 现在升级到最新内核（含 alpha/beta，推荐；会把默认频道改成「最新版」并写入 settings.env）"
-    echo "  2. 继续，按兼容模式创建（省略 version，仅 HTTP/1.1 + HTTP/2）"
-    echo "  0. 取消本次部署"
+    mi 1 "现在升级到最新内核（含 alpha/beta，推荐；会把默认频道改成「最新版」并写入 settings.env）"
+    mi 2 "继续，按兼容模式创建（省略 version，仅 HTTP/1.1 + HTTP/2）"
+    mi 0 "取消本次部署"
     read -r -p "  请选择 [1]： " _hv || _hv=""
     case "${_hv:-1}" in
         1)
@@ -2237,12 +2255,12 @@ lowmem_menu(){
     clear
     mem_report
     echo "  ${BOLD}操作${RESET}"
-    echo "    1. 开启低内存模式  ${DIM}（Go 堆软上限）${RESET}"
-    echo "    2. 关闭低内存模式  ${DIM}（恢复官方默认）${RESET}"
-    echo "    3. 自定义堆上限    ${DIM}（留空 = 按物理内存自动算）${RESET}"
-    echo "    4. 把当前配置日志级别设为 warn"
-    echo "    5. 重启 sing-box / Argo 使设置生效"
-    echo "    0. 返回"
+    mi 1 "开启低内存模式" "Go 堆软上限"
+    mi 2 "关闭低内存模式" "恢复官方默认"
+    mi 3 "自定义堆上限" "留空 = 按物理内存自动算"
+    mi 4 "日志级别设为 warn" "减少日志体积"
+    mi 5 "重启 sing-box / Argo" "使设置生效"
+    mi_back
     echo
     if ! _ask "  请选择： "; then pause; return; fi
     case "${_ASK_VALUE:-}" in
@@ -2387,7 +2405,7 @@ upgrade_singbox(){
     if _apk_available; then
         printf '  %s5.%s 改用 Alpine 系统包版（apk，版本由软件源决定）\n' "$BOLD" "$RESET"
     fi
-    printf '  %s0.%s 返回\n' "$BOLD" "$RESET"
+    printf '  %s0.%s 返回（q）\n' "$BOLD" "$RESET"
     echo
     _menu_read "请选择： " || return 0
     u="$_MENU_INPUT"
@@ -2421,7 +2439,7 @@ upgrade_singbox(){
                 fi
                 [ "$_ln" -ge 20 ] && break
             done <<<"$_list"
-            echo "   0. 返回"
+            mi_back
             echo
             read -r -p "  请选择： " _li || _li=""
             [ "$_li" = "0" ] && return 0
@@ -2474,8 +2492,8 @@ upgrade_singbox(){
     if [ "$tagver" = "$cur" ]; then
         info "当前已经是该版本（$want）"
         echo
-        echo "1. 强制重新安装"
-        echo "0. 返回"
+        mi 1 "强制重新安装"
+        mi_back
         _menu_read "请选择： " || return 0
         a="$_MENU_INPUT"
         [ "$a" = "1" ] || return 0
@@ -2483,8 +2501,8 @@ upgrade_singbox(){
         echo
         echo "  将切换：${BOLD}${cur:-未安装}${RESET}  →  ${GREEN}${want}${RESET}"
         echo
-        echo "1. 确认"
-        echo "0. 返回"
+        mi 1 "确认"
+        mi_back
         _menu_read "请选择： " || return 0
         a="$_MENU_INPUT"
         [ "$a" = "1" ] || { info "已取消"; pause; return 0; }
@@ -2787,6 +2805,7 @@ show_links(){
     total="$(jq 'length' "$NODES" 2>/dev/null || echo 0)"
     if [ "$total" -eq 0 ]; then
         warn "暂无节点"
+        info "先到主菜单 1「节点部署」添加节点"
         return
     fi
     hr
@@ -2955,9 +2974,9 @@ sub_qr_menu(){
             warn "订阅服务当前未开启 —— 手机可能扫得到地址但连不上，请先在「订阅服务」里启动"
         fi
         echo
-        echo "  1. 默认订阅地址（按客户端 UA 自动适配）"
-        echo "  2. 通用订阅地址（纯标准链接，v2rayA 等用）"
-        echo "  0. 返回"
+        mi 1 "默认订阅地址（按客户端 UA 自动适配）"
+        mi 2 "通用订阅地址（纯标准链接，v2rayA 等用）"
+        mi_back
         _menu_read "请选择： " || return
         s="$_MENU_INPUT"
         case "$s" in
@@ -3651,6 +3670,7 @@ show_nodes(){
     if [ "$total" -eq 0 ]; then
         panel "节点信息"
         warn "暂无节点"
+        info "先到主菜单 1「节点部署」添加节点"
         return
     fi
     panel "节点信息"
@@ -4918,17 +4938,17 @@ subhttp_menu(){
             echo "  ${DIM}当前未运行：选 1 启动后，这里会出现可复制的订阅地址${RESET}"
         fi
         echo
-        echo "1. 启动 / 刷新订阅服务"
-        echo "2. 停止订阅服务"
-        echo "3. 复制订阅 URL"
-        echo "4. 订阅链接二维码（手机扫码导入）"
-        echo "5. 修改监听端口"
-        echo "6. 设置 IP 白名单"
-        echo "7. 轮换访问令牌（旧 URL 立即失效）"
-        echo "8. 查看服务日志"
-        echo "9. 切换实现方式（nginx / Python）"
-        echo "10. 卸载订阅后端（移除 nginx 包 / Python 残留）"
-        echo "0. 返回"
+        mi 1 "启动 / 刷新订阅服务" "首次使用或改了节点后"
+        mi 2 "停止订阅服务" "释放监听端口"
+        mi 3 "复制订阅 URL" "导入客户端用"
+        mi 4 "订阅链接二维码" "手机扫码导入"
+        mi 5 "修改监听端口" "默认端口被占用时"
+        mi 6 "设置 IP 白名单" "只允许指定 IP 访问"
+        mi 7 "轮换访问令牌" "旧 URL 立即失效"
+        mi 8 "查看服务日志" "排查 502 / 无法访问"
+        mi 9 "切换实现方式" "nginx ↔ Python"
+        mi 10 "卸载订阅后端" "移除 nginx 包 / Python 残留"
+        mi_back
         _menu_read "请选择： " || return
         x="$_MENU_INPUT"
         case "$x" in
@@ -5125,8 +5145,8 @@ print_protocol_list(){
         printf ' %2d. %s\n' "$n" "$label"
         n=$((n+1))
     done
-    printf ' %2d. %s\n' "$n" "Argo 隧道（Cloudflare 内网穿透，无需公网端口）"
-    printf '  0. %s\n' "返回"
+    mi "$n" "Argo 隧道" "Cloudflare 内网穿透，无需公网端口"
+    mi_back
 }
 protocol_name(){
     local n="$1"
@@ -5542,12 +5562,12 @@ argo_menu(){
     info "流量会绕道 Cloudflare：客户端连 CF 的 443，CF 通过隧道转回本机。"
     info "本机不用开放任何端口，也不需要域名和证书。"
     hr
-    echo "  1. 临时隧道（免域名，CF 随机分配，重启后域名会变）"
-    echo "  2. Token 隧道（固定域名，需先在 CF 后台建隧道）"
-    echo "  3. 换临时隧道域名（重启后节点连不上了用这个）"
-    echo "  4. 停止 / 移除 Argo 服务（节点记录保留）"
-    echo "  5. 切换传输协议（http2 ↔ quic，出站 443 被限时用 quic）"
-    echo "  0. 返回"
+    mi 1 "临时隧道" "免域名，CF 随机分配，重启后域名会变"
+    mi 2 "Token 隧道" "固定域名，需先在 CF 后台建隧道"
+    mi 3 "换临时隧道域名" "重启后节点连不上时用"
+    mi 4 "停止 / 移除 Argo 服务" "节点记录保留"
+    mi 5 "切换传输协议" "http2 ↔ quic，出站 443 被限时用 quic"
+    mi_back
     _menu_read "请选择： " || return
     a="$_MENU_INPUT"
     case "$a" in
@@ -5626,7 +5646,7 @@ node_menu(){
   while :; do
     clear
     panel "节点部署"
-    echo "  选择要部署的协议（0 返回）："
+    echo "  选择要部署的协议（0/q 返回）："
     echo
     print_protocol_list
     echo
@@ -5698,7 +5718,7 @@ batch_menu(){
     kv "TCP" "${MIN_TCP}-${MAX_TCP}（默认 ${DEFAULT_TCP_START}）"
     kv "UDP" "${MIN_UDP}-${MAX_UDP}（默认 ${DEFAULT_UDP_START}）"
     hr
-    echo "  可选协议（0 返回）："
+    echo "  可选协议（0/q 返回）："
     echo
     print_protocol_list
     echo
@@ -5773,17 +5793,21 @@ batch_menu(){
         printf '  %s已有 %d 个协议安装过：%s%s\n' "$BOLD" "$_dupcount" "${_existing# }" "$RESET"
         echo
         echo "  怎么处理这些已存在的协议？"
-        echo "    1. 跳过它们，只部署还没装的（推荐，改动最小）"
-        echo "    2. 覆盖重建：先删掉它们的旧节点，再全部重新部署"
-        echo "    0. 取消本次批量部署"
+        mi 1 "跳过它们" "只部署还没装的（推荐，改动最小）"
+        mi 2 "覆盖重建" "先删掉它们的旧节点，再全部重新部署"
+        mi 0 "取消本次批量部署"
         echo
         local _m
-        read -r -p "  请选择 [1]： " _m || _m=""
-        case "${_m:-1}" in
-            2) MODE_OVERWRITE=1 ;;
-            q|Q|0) info "已取消"; pause; return ;;
-            *) MODE_OVERWRITE=0 ;;
-        esac
+        while :; do
+            _menu_read "请选择： " || return
+            _m="$_MENU_INPUT"
+            case "$_m" in
+                1) MODE_OVERWRITE=0; break ;;
+                2) MODE_OVERWRITE=1; break ;;
+                q|Q|0) info "已取消"; pause; return ;;
+                *) _bad_choice "输入 1 跳过，2 覆盖" ;;
+            esac
+        done
         if [ "$MODE_OVERWRITE" = 0 ]; then
             local _newlist="" _c2
             for _c2 in $_rawlist; do
@@ -5964,14 +5988,14 @@ client_menu(){
         kv "客户端地址" "${DIM}与部署地址相同（未设置入站 IP / 端口映射）${RESET}"
     fi
     hr
-    echo "  1. 修改 uTLS 指纹（Reality / Clash 伪装）"
-    echo "  2. 切换 UDP over TCP（UoT）"
-    echo "  3. SNI 域名优选（实测 TLS 握手，自动选最快的）"
-    echo "  4. 手动指定默认 SNI 域名"
-    echo "  5. 节点命名（默认 国旗 + 协议类型，可自定义前缀）"
-    echo "  6. 证书放行策略（自签证书要不要跳过校验）"
-    echo "  7. Clash 分流规则（七组分流 / 精简模式）"
-    echo "  0. 返回"
+    mi 1 "修改 uTLS 指纹" "Reality / Clash 伪装"
+    mi 2 "切换 UDP over TCP（UoT）" "UDP 被限时走 TCP"
+    mi 3 "SNI 域名优选" "实测 TLS 握手，自动选最快的"
+    mi 4 "手动指定默认 SNI 域名" "自动优选不理想时用"
+    mi 5 "节点命名" "默认 国旗 + 协议，可自定义前缀"
+    mi 6 "证书放行策略" "自签证书要不要跳过校验"
+    mi 7 "Clash 分流规则" "七组分流 / 精简模式"
+    mi_back
     echo
     info "要找「入站 IP / 端口映射」？在菜单 3「网络与端口」里。"
     _menu_read "请选择： " || return
@@ -5980,16 +6004,16 @@ client_menu(){
       1)
         echo
         echo "${BOLD}常用客户端指纹（uTLS）：${RESET}"
-        echo "  1. chrome    （默认，兼容性最好）"
-        echo "  2. firefox"
-        echo "  3. safari"
-        echo "  4. ios"
-        echo "  5. android"
-        echo "  6. edge"
-        echo "  7. 360"
-        echo "  8. qq"
-        echo "  9. random    （每次连接随机指纹）"
-        echo " 10. randomized（固定但与 chrome 不同的随机值）"
+        mi 1 "chrome" "默认，兼容性最好"
+        mi 2 "firefox"
+        mi 3 "safari"
+        mi 4 "ios"
+        mi 5 "android"
+        mi 6 "edge"
+        mi 7 "360"
+        mi 8 "qq"
+        mi 9 "random" "每次连接随机指纹"
+        mi 10 "randomized" "固定但与 chrome 不同的随机值"
         echo
         echo "当前：${BOLD}$FINGERPRINT${RESET}"
         echo "可选：输入序号，或直接输入自定义指纹值"
@@ -6030,9 +6054,9 @@ client_menu(){
             echo "当前状态：${DIM}已关闭${RESET}"
         fi
         echo
-        echo "1. 开启"
-        echo "2. 关闭"
-        echo "0. 返回"
+        mi 1 "开启" "UDP 走 TCP 隧道"
+        mi 2 "关闭" "保持原生 UDP"
+        mi_back
         _menu_read "请选择： " || return
         u="$_MENU_INPUT"
         case "$u" in
@@ -6076,10 +6100,10 @@ client_menu(){
         echo "  当前国家/地区：${BOLD}${COUNTRY_NAME:-未探测到}${RESET}  国旗 ${BOLD}$(country_flag "${COUNTRY_CODE:-}" 2>/dev/null)${RESET}"
         echo "  当前自定义前缀：${BOLD}${NODE_NAME_PREFIX:-（未设置，用国旗）}${RESET}"
         echo
-        echo "  1. 设置自定义前缀（如 HK-01 / 香港01 / Tokyo，优先于国旗）"
-        echo "  2. 清空前缀，改回用国旗"
-        echo "  3. 立即把已有节点按当前规则重命名"
-        echo "  0. 返回"
+        mi 1 "设置自定义前缀" "如 HK-01 / 香港01 / Tokyo，优先于国旗"
+        mi 2 "清空前缀" "改回用国旗"
+        mi 3 "立即重命名已有节点" "按当前规则批量改名"
+        mi_back
         _menu_read "请选择： " || return
         nn="$_MENU_INPUT"
         case "$nn" in
@@ -6134,10 +6158,10 @@ cert_insecure_menu(){
     info "唯一例外是 v2rayN 那份订阅（它必须用 pcs，否则新版 Xray 拒绝启动）——"
     info "但那份也是零配置可用，你同样不用手动开。"
     hr
-    echo "  1. 统一跳过校验  —— 最省事，默认（小火箭 / Karing / NekoBox / Hiddify / v2rayA 全开箱即用）"
-    echo "  2. 自动分派      —— 标准链接用 pcs、小火箭用 allowInsecure，兼容最广"
-    echo "  3. 指纹钉死 pcs  —— 最安全；适合只用 v2rayN / Xray，其它客户端需自己开"
-    echo "  0. 返回"
+    mi 1 "统一跳过校验" "最省事，默认；小火箭 / Karing / NekoBox / Hiddify / v2rayA 全开箱即用"
+    mi 2 "自动分派" "标准链接用 pcs、小火箭用 allowInsecure，兼容最广"
+    mi 3 "指纹钉死 pcs" "最安全；适合只用 v2rayN / Xray，其它客户端需自己开"
+    mi_back
     _menu_read "请选择： " || return
     cc="$_MENU_INPUT"
     case "$cc" in
@@ -6182,9 +6206,9 @@ clash_rule_mode_menu(){
     echo "    · 只按 GEOSITE / GEOIP 粗分，不下载任何东西，导入秒开"
     echo "    · 适合：客户端网络连不上 CDN / 只想先能用 / 内核较老"
     echo
-    echo "  1. 完整分流（推荐）"
-    echo "  2. 精简分流"
-    echo "  0. 返回"
+    mi 1 "完整分流" "推荐，七组规则齐全"
+    mi 2 "精简分流" "规则更少，体积更小"
+    mi_back
     _menu_read "请选择： " || return
     cm="$_MENU_INPUT"
     case "$cm" in
@@ -6209,12 +6233,12 @@ port_menu(){
     kv "TCP 默认" "$DEFAULT_TCP_START"
     kv "UDP 默认" "$DEFAULT_UDP_START"
     hr
-    echo "  1. 修改 TCP 端口范围"
-    echo "  2. 修改 UDP 端口范围"
-    echo "  3. 修改 TCP 默认开始端口"
-    echo "  4. 修改 UDP 默认开始端口"
-    echo "  5. 查看节点端口"
-    echo "  0. 返回"
+    mi 1 "修改 TCP 端口范围" "NAT 可用端口段"
+    mi 2 "修改 UDP 端口范围" "NAT 可用端口段"
+    mi 3 "修改 TCP 默认开始端口" "自动分配从这个端口开始"
+    mi 4 "修改 UDP 默认开始端口" "自动分配从这个端口开始"
+    mi 5 "查看节点端口" "列出每个节点占用的端口"
+    mi_back
     _menu_read "请选择： " || return
     c="$_MENU_INPUT"
     case "$c" in
@@ -6343,27 +6367,34 @@ manage_nodes(){
   while :; do
     clear
     show_nodes
-    echo "1. 删除指定节点"
-    echo "2. 删除全部节点"
-    echo "3. 显示全部节点链接"
-    echo "4. 一键复制全部节点"
-    echo "5. 显示二维码（单个 / 全部）"
-    echo "6. 修改节点端口"
-    echo "7. 重命名节点（按国家+协议 / 加前缀 / 单个改名）"
-    echo "8. 清理孤儿入站（config 里有、节点列表里没有）"
-    echo "0. 返回"
+    local _total
+    _total="$(jq 'length' "$NODES" 2>/dev/null || echo 0)"
+    if [ "$_total" -eq 0 ] 2>/dev/null; then
+        pause
+        return
+    fi
+    mi 1 "显示全部节点链接" "分享链接 / 二维码文本"
+    mi 2 "一键复制全部节点" "复制到剪贴板 / OSC52"
+    mi 3 "显示二维码" "单个 / 全部，手机扫码"
+    mi 4 "修改节点端口" "改单个节点的监听端口"
+    mi 5 "重命名节点" "按国家+协议 / 加前缀 / 单个改名"
+    mi 6 "清理孤儿入站" "config 里有、节点列表里没有"
+    section "危险操作"
+    mi 7 "删除指定节点" "单个删除，会二次确认" "$RED"
+    mi 8 "删除全部节点" "清空所有节点，不可恢复" "$RED"
+    mi_back
     _menu_read "请选择： " || return
     c="$_MENU_INPUT"
     case "$c" in
-      8) clear; cleanup_orphan_inbounds; pause; continue ;;
-      7)
+      6) clear; cleanup_orphan_inbounds; pause; continue ;;
+      5)
         echo
         echo "  当前命名规则：${BOLD}${NODE_NAME_PREFIX:-${COUNTRY_NAME:-（未探测到国家）}} <协议类型>${RESET}"
         echo
-        echo "1. 全部按「国家/地区 + 协议类型」重命名"
-        echo "2. 全部加统一前缀"
-        echo "3. 单个节点改名"
-        echo "0. 返回"
+        mi 1 "全部按「国家/地区 + 协议类型」重命名" "推荐，最整齐"
+        mi 2 "全部加统一前缀" "如 HK-"
+        mi 3 "单个节点改名" "只改选中的那个"
+        mi_back
         _menu_read "请选择： " || return
         rn="$_MENU_INPUT"
         case "$rn" in
@@ -6396,8 +6427,8 @@ manage_nodes(){
           q|Q|0) continue ;;
           *) _bad_choice ;;
         esac ;;
-      6) clear; change_node_port; pause; continue ;;
-      1)
+      4) clear; change_node_port; pause; continue ;;
+      7)
         jq -r 'to_entries[] | "\(.key+1). \(.value.name) : \(.value.proto) \(.value.port)"' "$NODES"
         _menu_read "输入编号： " || return
         n="$_MENU_INPUT"
@@ -6407,6 +6438,15 @@ manage_nodes(){
         [ "$idx" -ge 0 ] && [ "$idx" -lt "$count" ] || { warn "节点编号不存在"; pause; continue; }
         port="$(jq -r ".[$idx].port" "$NODES")"
         proto="$(jq -r ".[$idx].proto" "$NODES")"
+        local _dname
+        _dname="$(jq -r ".[$idx].name" "$NODES")"
+        echo
+        info "即将删除：[${n}] ${_dname}（${proto} / ${port}）"
+        read -r -p "  确认删除？输入 y 确认，其它取消： " _dc || _dc=""
+        case "$_dc" in
+          [Yy]*) : ;;
+          *) info "已取消"; pause; continue ;;
+        esac
         jq --argjson port "$port" --arg proto "$proto" '
           def is_udp_inbound:
             if (.type == "hysteria2" or .type == "tuic") then true
@@ -6422,21 +6462,23 @@ manage_nodes(){
               end
           )' "$CONF" >"$CONF.tmp" && mv "$CONF.tmp" "$CONF"
         jq "del(.[$idx])" "$NODES" >"$NODES.tmp" && mv "$NODES.tmp" "$NODES"
-        if validate; then apply; export_all; ok "节点已删除"; else warn "删除后配置检查失败"; fi
+        if validate; then apply; export_all; ok "节点已删除（剩余 $((count-1)) 个）"; else warn "删除后配置检查失败"; fi
         pause ;;
-      2)
-        read -r -p "输入 DELETE 确认： " x || x=""
+      8)
+        info "即将删除全部 ${_total} 个节点，且不可恢复"
+        read -r -p "  输入 DELETE 确认（其它输入取消）： " x || x=""
         [ "$x" = DELETE ] || { warn "已取消"; pause; continue; }
         echo '[]' >"$NODES"; init_files
         jq '.inbounds=[]' "$CONF" >"$CONF.tmp" && mv "$CONF.tmp" "$CONF"
-        apply || true; export_all; pause ;;
-      3) export_all >/dev/null 2>&1; show_links; pause ;;
-      4) copy_links; pause ;;
-      5)
+        apply || true; export_all
+        ok "已删除全部节点"; pause ;;
+      1) export_all >/dev/null 2>&1; show_links; pause ;;
+      2) copy_links; pause ;;
+      3)
         echo
-        echo "1. 单个节点"
-        echo "2. 全部节点"
-        echo "0. 返回"
+        mi 1 "单个节点" "选择节点后显示二维码"
+        mi 2 "全部节点" "逐个显示二维码"
+        mi_back
         _menu_read "请选择： " || return
         q="$_MENU_INPUT"
         case "$q" in
@@ -6470,13 +6512,13 @@ service_menu(){
     kv "当前状态" "$(status_line "$alive" "$s_sum" "$ncnt")" \
        "$([ "$alive" = 1 ] && echo "$GREEN" || echo "$RED")"
     hr
-    echo "1. 查看状态（systemd 完整输出）"
-    echo "2. 重启"
-    echo "3. 停止"
-    echo "4. 启动"
-    echo "5. 检查配置"
-    echo "6. 内存体检 / 低内存模式  ${DIM}（小内存 NAT 机器建议看看）${RESET}"
-    echo "0. 返回"
+    mi 1 "查看状态" "systemd / OpenRC 完整输出"
+    mi 2 "重启" "改完配置或断流时"
+    mi 3 "停止" "暂停服务，保留配置"
+    mi 4 "启动" "重新拉起 sing-box"
+    mi 5 "检查配置" "sing-box check 校验"
+    mi 6 "内存体检 / 低内存模式" "小内存 NAT 机器建议看看"
+    mi_back
     _menu_read "请选择： " || return
     x="$_MENU_INPUT"
     case "$x" in
@@ -6518,12 +6560,12 @@ singbox_menu(){
         kv "服务文件" "/etc/init.d/sing-box"
     fi
     hr
-    echo "1. 查看 sing-box 版本详情"
-    echo "2. 升级 / 切换内核版本（最新版 / 正式版 / 列表选择 / 手输）"
-    echo "3. 只重装内核（配置和节点都保留）"
-    echo "4. 查看配置文件路径与内容"
-    echo "5. 只卸载内核二进制（保留配置和节点）"
-    echo "0. 返回"
+    mi 1 "查看版本详情" "当前 sing-box 版本与路径"
+    mi 2 "升级 / 切换内核版本" "最新版 / 正式版 / 列表选择 / 手输"
+    mi 3 "只重装内核" "配置和节点都保留"
+    mi 4 "查看配置文件" "路径与内容"
+    mi 5 "只卸载内核二进制" "保留配置和节点"
+    mi_back
     echo
     echo "  ${DIM}需要彻底删除（含配置/节点/本脚本）请用主菜单的「卸载」${RESET}"
     _menu_read "请选择： " || return
@@ -6643,6 +6685,10 @@ sub_menu(){
   while :; do
     clear
     show_links
+    if [ "$(jq 'length' "$NODES" 2>/dev/null || echo 0)" -eq 0 ] 2>/dev/null; then
+        pause
+        return
+    fi
     echo
     if [ "$(sub_status 2>/dev/null)" = "on" ]; then
         echo "  ${GREEN}●${RESET} 订阅服务已开启，客户端填这一个地址即可："
@@ -6651,15 +6697,15 @@ sub_menu(){
         echo "  ${DIM}○ 订阅服务未开启 —— 开启后可用「一个 URL 适配所有客户端」（主菜单 6「订阅」→ 订阅服务）${RESET}"
     fi
     echo
-    echo "1. 一键复制全部链接（OSC52）"
-    echo "2. 显示二维码（单个 / 全部）"
-    echo "3. 查看 / 复制 Clash 配置（含 mihomo）"
-    echo "4. 查看 / 复制 v2rayN 订阅（自动指定 sing-box 内核）"
-    echo "5. 查看 / 复制 小火箭 / 通用订阅（纯标准链接，v2rayA 等也用它）"
-    echo "6. 查看 sing-box 配置"
-    echo "7. 订阅链接二维码（手机扫码导入）"
-    echo "8. 订阅服务（主菜单 6「订阅」→ 订阅服务，是同一个）"
-    echo "0. 返回"
+    mi 1 "一键复制全部链接" "OSC52 写入剪贴板"
+    mi 2 "显示二维码（单个 / 全部）"
+    mi 3 "Clash 配置" "含 mihomo，可复制 / 下载"
+    mi 4 "v2rayN 订阅" "自动指定 sing-box 内核"
+    mi 5 "小火箭 / 通用订阅" "纯标准链接，v2rayA 等也用它"
+    mi 6 "sing-box 配置" "查看生成的 config.json"
+    mi 7 "订阅链接二维码" "手机扫码导入"
+    mi 8 "订阅服务" "主菜单 6「订阅」→ 订阅服务，是同一个"
+    mi_back
     _menu_read "请选择： " || return
     x="$_MENU_INPUT"
     case "$x" in
@@ -6679,10 +6725,10 @@ sub_menu(){
 v2rayn_sub_menu(){
   while :; do
     echo
-    echo "1. 查看单条链接（v2rayn:// 或标准格式）"
-    echo "2. 查看 v2rayN 订阅原文（base64）"
-    echo "3. 复制 v2rayN 订阅到剪贴板"
-    echo "0. 返回"
+    mi 1 "查看单条链接" "v2rayn:// 或标准格式"
+    mi 2 "查看订阅原文" "base64 编码"
+    mi 3 "复制订阅到剪贴板"
+    mi_back
     _menu_read "请选择： " || return
     q="$_MENU_INPUT"
     case "$q" in
@@ -6712,11 +6758,11 @@ v2rayn_sub_menu(){
 shadowrocket_sub_menu(){
   while :; do
     echo
-    echo "1. 查看单条链接（纯标准格式）"
-    echo "2. 查看订阅原文（base64）"
-    echo "3. 复制订阅到剪贴板"
-    echo "4. 显示「通用订阅」URL（v2rayA 等未识别客户端用）"
-    echo "0. 返回"
+    mi 1 "查看单条链接" "纯标准格式"
+    mi 2 "查看订阅原文" "base64 编码"
+    mi 3 "复制订阅到剪贴板"
+    mi 4 "显示「通用订阅」URL" "v2rayA 等未识别客户端用"
+    mi_back
     _menu_read "请选择： " || return
     q="$_MENU_INPUT"
     case "$q" in
@@ -6761,10 +6807,10 @@ shadowrocket_sub_menu(){
 clash_sub_menu(){
   while :; do
     echo
-    echo "1. 查看 Clash 配置（clash.yaml）"
-    echo "2. 复制 Clash 订阅到剪贴板"
-    echo "3. 下载 Clash 配置文件（浏览器直接下载 / scp）"
-    echo "0. 返回"
+    mi 1 "查看 Clash 配置" "clash.yaml 内容"
+    mi 2 "复制 Clash 订阅到剪贴板"
+    mi 3 "下载 Clash 配置文件" "浏览器直接下载 / scp"
+    mi_back
     _menu_read "请选择： " || return
     q="$_MENU_INPUT"
     case "$q" in
@@ -6813,6 +6859,13 @@ clash_sub_menu(){
   done
 }
 qr_menu(){
+  if [ "$(jq 'length' "$NODES" 2>/dev/null || echo 0)" -eq 0 ] 2>/dev/null; then
+      clear
+      warn "暂无节点"
+      info "先到主菜单 1「节点部署」添加节点"
+      pause
+      return
+  fi
   while :; do
     echo
     if have_qrencode; then
@@ -6820,10 +6873,10 @@ qr_menu(){
     else
         echo "  ${DIM}二维码工具：未安装（选 3 按需安装；不装也能复制文本链接）${RESET}"
     fi
-    echo "1. 单个节点"
-    echo "2. 全部节点"
-    echo "3. 安装二维码工具（qrencode）"
-    echo "0. 返回"
+    mi 1 "单个节点" "选择节点后显示二维码"
+    mi 2 "全部节点" "逐个显示二维码"
+    mi 3 "安装二维码工具" "qrencode，缺少时用"
+    mi_back
     _menu_read "请选择： " || return
     q="$_MENU_INPUT"
     case "$q" in
@@ -6862,10 +6915,10 @@ network_detect_menu(){
         info "当前：UDP 可用，协议菜单显示全部"
     fi
     echo
-    echo "1. 保持当前判定"
-    echo "2. 强制按「UDP 可用」显示全部协议"
-    echo "3. 强制按「UDP 不可用」只显示 TCP 协议"
-    echo "0. 返回"
+    mi 1 "保持当前判定" "沿用自动探测结果"
+    mi 2 "强制按「UDP 可用」显示全部协议"
+    mi 3 "强制按「UDP 不可用」只显示 TCP 协议"
+    mi_back
     local u=""
     _menu_read "请选择： " || return 0
     u="$_MENU_INPUT"
@@ -6887,10 +6940,18 @@ network_detect_menu(){
 deploy_menu(){
   while :; do
     clear; panel "节点部署"
-    echo "1. 部署单个协议"
-    echo "2. 批量部署（单选 / 多选 / all）"
-    echo "3. Argo 隧道节点（无公网端口时用）"
-    echo "0. 返回"
+    local _cnt
+    _cnt="$(jq 'length' "$NODES" 2>/dev/null || echo 0)"
+    if [ "$_cnt" -gt 0 ] 2>/dev/null; then
+        kv "已有节点" "${_cnt} 个"
+    else
+        kv "已有节点" "${YELLOW}暂无 —— 选 1 部署第一个${RESET}"
+    fi
+    hr
+    mi 1 "部署单个协议" "选一个协议，自动挑端口"
+    mi 2 "批量部署" "单选 / 多选 / all"
+    mi 3 "Argo 隧道节点" "无公网端口时用"
+    mi_back
     local d=""
     _menu_read "请选择： " || return
     d="$_MENU_INPUT"
@@ -6907,10 +6968,16 @@ deploy_menu(){
 network_menu(){
   while :; do
     clear; panel "网络与端口"
-    echo "1. 端口范围 / 默认端口"
-    echo "2. 网络检测 / UDP 模式"
-    echo "3. 入站 IP / 端口映射（客户端连不上时用）"
-    echo "0. 返回"
+    if [ "$UDP_OK" = "0" ]; then
+        kv "端口段" "TCP ${MIN_TCP}-${MAX_TCP}   ${RED}UDP 不可用${RESET}"
+    else
+        kv "端口段" "TCP ${MIN_TCP}-${MAX_TCP}   ${GREEN}UDP ${MIN_UDP}-${MAX_UDP}${RESET}"
+    fi
+    hr
+    mi 1 "端口范围 / 默认端口" "TCP / UDP 端口段"
+    mi 2 "网络检测 / UDP 模式" "探测本机 UDP 是否可用"
+    mi 3 "入站 IP / 端口映射" "客户端连不上时用"
+    mi_back
     local n=""
     _menu_read "请选择： " || return
     n="$_MENU_INPUT"
@@ -6927,10 +6994,18 @@ network_menu(){
 service_hub_menu(){
   while :; do
     clear; panel "服务与内核"
-    echo "1. 服务管理（启停 / 重启 / 配置检查 / 内存模式）"
-    echo "2. 内核管理（版本 / 升级 / 重装）"
-    echo "3. 检查管理器更新"
-    echo "0. 返回"
+    local _alive=0
+    service_alive && _alive=1
+    local _sum _ncnt
+    _sum="$(service_summary)"
+    _ncnt="$(jq 'length' "$NODES" 2>/dev/null || echo 0)"
+    kv "服务状态" "$(status_line "$_alive" "$_sum" "$_ncnt")" \
+       "$([ "$_alive" = 1 ] && echo "$GREEN" || echo "$RED")"
+    hr
+    mi 1 "服务管理" "启停 / 重启 / 配置检查 / 内存模式"
+    mi 2 "内核管理" "版本 / 升级 / 重装"
+    mi 3 "检查管理器更新" "更新本脚本"
+    mi_back
     local h=""
     _menu_read "请选择： " || return
     h="$_MENU_INPUT"
@@ -6947,9 +7022,19 @@ service_hub_menu(){
 subscription_menu(){
   while :; do
     clear; panel "订阅"
-    echo "1. 导出节点链接 / 配置文件"
-    echo "2. 订阅服务（后端 / URL / 日志）"
-    echo "0. 返回"
+    local _ncnt _subst
+    _ncnt="$(jq 'length' "$NODES" 2>/dev/null || echo 0)"
+    _subst="$(sub_status 2>/dev/null)"
+    kv "节点数" "${_ncnt} 个"
+    if [ "$_subst" = "on" ]; then
+        kv "订阅服务" "$(status_dot 1) ${GREEN}运行中${RESET}  ${DIM}:${SUBHTTP_LISTEN:-8088}${RESET}"
+    else
+        kv "订阅服务" "$(status_dot 0) ${DIM}未开启${RESET}"
+    fi
+    hr
+    mi 1 "导出节点链接 / 配置文件" "链接 / 二维码 / Clash / v2rayN"
+    mi 2 "订阅服务" "后端 / URL / 日志"
+    mi_back
     local b=""
     _menu_read "请选择： " || return
     b="$_MENU_INPUT"
@@ -6965,9 +7050,16 @@ subscription_menu(){
 system_hub_menu(){
   while :; do
     clear; panel "系统与自检"
-    echo "1. 系统信息"
-    echo "2. 自检 / 修复"
-    echo "0. 返回"
+    local _mt _ma
+    _mt="$(_sys_mem_total_mb)"; _ma="$(_sys_mem_avail_mb)"
+    case "$_mt" in ''|*[!0-9]*) _mt="?" ;; esac
+    case "$_ma" in ''|*[!0-9]*) _ma="?" ;; esac
+    kv "物理内存" "${_mt} MiB   可用 ${_ma} MiB"
+    kv "低内存模式" "$([ "${LOW_MEM_MODE:-0}" = "1" ] && echo "${GREEN}已开启${RESET}" || echo "${DIM}未开启${RESET}")"
+    hr
+    mi 1 "系统信息" "系统 / 内存 / 磁盘 / 服务"
+    mi 2 "自检 / 修复" "依赖 / 配置 / 权限自检"
+    mi_back
     local y=""
     _menu_read "请选择： " || return
     y="$_MENU_INPUT"
@@ -6983,24 +7075,9 @@ system_hub_menu(){
 menu(){
   while :; do
     clear
-    local _title="Sing-box NAT · ${VERSION} · 多协议管理器"
-    local _tw=0 _ch _i
-    for ((_i=0; _i<${#_title}; _i++)); do
-        _ch="${_title:_i:1}"
-        case "$_ch" in
-            [!\ -~]) _tw=$((_tw+2)) ;;
-            *)       _tw=$((_tw+1)) ;;
-        esac
-    done
-    local _fill=$(( 50 - 2 - _tw ))
-    [ "$_fill" -lt 0 ] && _fill=0
-    echo "${BOLD}┌────────────────────────────────────────────────┐${RESET}"
-    printf '%s│%s %s%*s %s│%s\n' \
-        "$BOLD" "$RESET" \
-        "${MAGENTA}${BOLD}Sing-box NAT${RESET} ${DIM}·${RESET} ${YELLOW}${BOLD}${VERSION}${RESET} ${DIM}·${RESET} ${BOLD}多协议管理器${RESET}" \
-        "$_fill" "" \
-        "$BOLD" "$RESET"
-    echo "${BOLD}└────────────────────────────────────────────────┘${RESET}"
+    printf '  %sSing-box NAT%s  %s·%s  %s%s%s  %s·%s  %s多协议管理器%s\n' \
+        "$BOLD" "$RESET" "$DIM" "$RESET" "$CYAN" "$VERSION" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET"
+    echo
 
     local alive=0
     service_alive && alive=1
@@ -7034,20 +7111,17 @@ menu(){
             kv "Argo 隧道" "$(status_dot 0) ${RED}已停止${RESET}  ${DIM}${_argocnt} 个节点（菜单 7 启动）${RESET}"
         fi
     fi
-    kv "系统" "${OS} ${VER}"
-    kv "服务器" "${COUNTRY_NAME:-未知}${COUNTRY_CODE:+ ($COUNTRY_CODE)}"
     if advertise_active; then
-        kv "部署地址" "${SERVER_IP}  ${DIM}(本机)${RESET}"
+        kv "服务器" "${COUNTRY_NAME:-未知}${COUNTRY_CODE:+ ($COUNTRY_CODE)}  ${DIM}· 本机 ${SERVER_IP}${RESET}"
         kv "客户端地址" "$(adv_ip_display)" "$CYAN"
     else
-        kv "部署地址" "${SERVER_IP}"
+        kv "服务器" "${COUNTRY_NAME:-未知}${COUNTRY_CODE:+ ($COUNTRY_CODE)}  ${DIM}· ${SERVER_IP}${RESET}"
     fi
     if [ "$UDP_OK" = "0" ]; then
         kv "端口段" "TCP ${MIN_TCP}-${MAX_TCP}   ${RED}UDP 不可用${RESET}"
     else
         kv "端口段" "TCP ${MIN_TCP}-${MAX_TCP}   ${GREEN}UDP ${MIN_UDP}-${MAX_UDP}${RESET}"
     fi
-    kv "系统时间" "$(now_time)  ${DIM}[$(now_tz)  运行 $(uptime_human)]${RESET}"
     if [ -z "${_MENUV_CACHE:-}" ]; then
         _MENUV_CACHE="$(script_version_of "$MENU" 2>/dev/null)"
     fi
@@ -7056,25 +7130,37 @@ menu(){
         kv "脚本更新" "${YELLOW}已装 $_menuv，当前源码 $VERSION${RESET}" "$YELLOW"
         kv "生效方式" "${DIM}菜单跑的是 menu.sh 快照，执行 ${RESET}sb update${DIM} 后新逻辑才生效${RESET}"
     fi
+    local _tip=""
+    if [ "${nodecount:-0}" -eq 0 ] 2>/dev/null; then
+        _tip="还没有节点 —— 选 1 部署第一个节点"
+    elif [ "$alive" != "1" ]; then
+        _tip="服务未运行 —— 按 r 重启，或选 5 查看原因"
+    fi
+    if [ -n "$_tip" ]; then
+        echo
+        info "$_tip"
+    fi
+    echo
     hr
+    echo
 
-    printf '  %s%2d.%s %s\n' "$BOLD" 1 "$RESET" "节点部署（单协议 / 批量 / Argo）"
-    printf '  %s%2d.%s %s\n' "$BOLD" 2 "$RESET" "节点管理（改端口 / 链接 / 扫码 / 删除）"
+    mi 1 "节点部署" "单协议 / 批量 / Argo"
+    mi 2 "节点管理" "链接 / 扫码 / 改端口 / 改名 / 删除"
     echo
-    printf '  %s%2d.%s %s\n' "$BOLD" 3 "$RESET" "网络与端口（端口 / 网络检测 / 入站映射）"
-    printf '  %s%2d.%s %s\n' "$BOLD" 4 "$RESET" "客户端设置（指纹 / UoT / SNI）"
+    mi 3 "网络与端口" "端口范围 / 网络检测 / 入站映射"
+    mi 4 "客户端设置" "指纹 / UoT / SNI / 证书 / 分流"
     echo
-    printf '  %s%2d.%s %s\n' "$BOLD" 5 "$RESET" "服务与内核（启停 / 升级 / 内存 / 更新）"
-    printf '  %s%2d.%s %s\n' "$BOLD" 6 "$RESET" "订阅（节点链接 / 订阅服务）"
-    printf '  %s%2d.%s %s\n' "$BOLD" 7 "$RESET" "Argo 隧道（CF 内网穿透 / 隧道状态）"
+    mi 5 "服务与内核" "启停 / 升级 / 内存 / 更新"
+    mi 6 "订阅" "节点链接 / 订阅服务"
+    mi 7 "Argo 隧道" "Cloudflare 内网穿透"
     echo
-    printf '  %s%2d.%s %s\n' "$BOLD" 8 "$RESET" "系统与自检"
-    printf '  %s%2d.%s %s\n' "$BOLD" 9 "$RESET" "完全卸载（内核 + 配置 + 节点 + 本脚本）"
-    printf '  %s%2d.%s %s\n' "$BOLD" 10 "$RESET" "脚本升级（检查并更新管理器）"
+    mi 8 "系统与自检" "系统信息 / 自检修复"
+    mi 9 "完全卸载" "内核 + 配置 + 节点 + 本脚本" "$RED"
+    mi 10 "脚本升级" "检查并更新管理器"
     echo
-    printf '  %s%2d.%s %s\n' "$BOLD" "0" "$RESET" "退出"
+    mi 0 "退出"
     echo
-    echo "  ${DIM}快捷：${RESET}${BOLD}r${RESET}${DIM}=重启  ${RESET}${BOLD}e${RESET}${DIM}=导出全部  ${RESET}${BOLD}s${RESET}${DIM}=状态  ${RESET}${BOLD}v${RESET}${DIM}=内核版本  ${RESET}${BOLD}q${RESET}${DIM}=退出${RESET}"
+    echo "  ${DIM}快捷${RESET}  ${BOLD}r${RESET} ${DIM}重启${RESET}  ${DIM}·${RESET}  ${BOLD}e${RESET} ${DIM}导出${RESET}  ${DIM}·${RESET}  ${BOLD}s${RESET} ${DIM}状态${RESET}  ${DIM}·${RESET}  ${BOLD}v${RESET} ${DIM}内核${RESET}  ${DIM}·${RESET}  ${BOLD}q${RESET} ${DIM}退出${RESET}"
     echo
     _menu_read "请选择 [0-10]： " || exit 0
     c="$_MENU_INPUT"
@@ -7091,7 +7177,13 @@ menu(){
       10) clear; check_update ;;
       q|Q|0) exit 0 ;;
       r|R) apply; pause ;;
-      e|E) clear; export_all; ok "已导出到 ${SUBDIR}"; pause ;;
+      e|E)
+        if [ "${nodecount:-0}" -eq 0 ] 2>/dev/null; then
+            warn "还没有节点，先选 1 部署一个"
+            pause
+        else
+            clear; export_all; ok "已导出到 ${SUBDIR}"; pause
+        fi ;;
       s|S) clear; status; pause ;;
       v|V) clear; sb_version_detail; pause ;;
       *) _bad_choice "请输入 0-10 的编号，或 r/e/s/v/q" ;;
@@ -7575,7 +7667,8 @@ initial_install(){
     echo "    ${CYAN}sb version${RESET}             查看版本"
     echo "    ${CYAN}sb update [脚本URL]${RESET}    更新管理器"
     echo
-    info "订阅服务默认未开启：需要时到「订阅与节点链接 → 订阅服务」自行选择实现方式并启动"
+    info "下一步：输入 sb 打开菜单 → 选 1 部署第一个节点"
+    info "订阅服务默认未开启：需要时到「主菜单 6 订阅 → 2 订阅服务」开启"
 }
 
 is_musl(){
