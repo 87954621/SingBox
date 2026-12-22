@@ -85,7 +85,7 @@ DEFAULT_NEWEST_VERSION="1.15.0-alpha.9"
 SINGBOX_WANT_VERSION=""
 
 APP="singbox-nat"
-VERSION="V3.9.43"
+VERSION="V3.9.44"
 BASE="/usr/local/share/${APP}"
 BIN="/usr/local/bin/sing-box"
 SB="/usr/local/bin/sb"
@@ -189,10 +189,21 @@ dwidth(){
     done
     printf '%d' "$w"
 }
+dwcalc(){
+    local t="$1" w=0 i ch
+    for ((i=0; i<${#t}; i++)); do
+        ch="${t:i:1}"
+        case "$ch" in
+            [!\ -~]) w=$((w+2)) ;;
+            *)       w=$((w+1)) ;;
+        esac
+    done
+    _DW=$w
+}
 kv(){
     local k="$1" v="$2" color="${3:-$RESET}"
     local w pad
-    w="$(dwidth "$k")"
+    dwcalc "$k"; w="$_DW"
     pad=$((10-w)); [ "$pad" -lt 0 ] && pad=0
     printf '  %s%s%s%*s %s%s%s\n' "$DIM" "$k" "$RESET" "$pad" "" "$color" "$v" "$RESET"
 }
@@ -204,7 +215,7 @@ kv_dash(){
 kvf(){
     local indent="$1" k="$2" v="$3"
     local w pad
-    w="$(dwidth "$k")"
+    dwcalc "$k"; w="$_DW"
     pad=$((10-w)); [ "$pad" -lt 0 ] && pad=0
     printf '%*s%s%s%s%*s %s\n' "$indent" "" "$DIM" "$k" "$RESET" "$pad" "" "$v"
 }
@@ -218,7 +229,7 @@ mi(){
     fi
     if [ -n "$desc" ]; then
         local w pad
-        w="$(dwidth "$title")"
+        dwcalc "$title"; w="$_DW"
         pad=$((12 - w)); [ "$pad" -lt 2 ] && pad=2
         printf '%*s%s%s%s' "$pad" "" "$DIM" "$desc" "$RESET"
     fi
